@@ -1,0 +1,48 @@
+# Changelog
+
+All notable changes to `mkidtools` are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow semantic versioning.
+
+## [0.1.0] — unreleased
+
+First release for the lab. `mkidtools` is a cleaned-up, documented copy of an internal analysis package,
+`mkid_sweep_fit` (snapshot `8b5edad`). The module layout, public function names, signatures and result classes are
+unchanged, so code written for the internal package needs only the import name changed.
+
+### Contents
+
+- S21 resonator fitting for VNA and analog-readout (IQ mixer) data, with kinetic-inductance nonlinearity
+  (`mkidtools.fitting.fit_s21`).
+- Temperature-sweep fitting of f_r(T) and Q_i(T) to Dynes-broadened Mattis–Bardeen plus TLS models
+  (`fit_resonator_sweep`), and joint power-sweep fitting with readout heating (`fit_power_sweep`,
+  `fit_power_sweep_ladder`).
+- Loaders for VNA CSV and NPZ sweeps and for analog-readout data in the mkidcalculator format (`mkidtools.io`).
+- Resonator identification in wide feedline sweeps (`mkidtools.resonator_id`).
+- Photon-pulse processing for the analog readout: coordinates, masks, templates, 1-D/2-D optimal filters, energy
+  calibration and resolving power (`mkidtools.pulses`).
+- Physics models: S21, nonlinearity, TLS, BCS gap, Mattis–Bardeen, readout heating, exact IQ inversion, multilayer
+  Usadel proximity-effect solver and electrodynamics (`mkidtools.models`).
+- Documentation site, six tutorial notebooks, synthetic-data generators (`mkidtools.simulate`) and CI.
+
+### Changes relative to the internal predecessor
+
+- Import name `mkid_sweep_fit` → `mkidtools`. Logger names and the `engine` field written into pulse-reduction
+  product metadata change accordingly.
+- Not included (still internal research code): `models.qp_kinetics`, `models.driven_kinetics_bilayer`,
+  `models.trap_kinetics`, `models.reaction_network`, `models.s_class`.
+- `io.analog_readout`: `DEFAULT_RESONATORS` and three other constants describing one internal data set
+  (temperature overrides, dropped blocks, acquisition notes) are removed, and `build_manifest` now requires an
+  explicit `resonators` mapping instead of defaulting to that data set's resonators.
+- `pulses.driver`: importing no longer fails on Windows (the Unix-only `resource` module is optional), and
+  `reduce_tasks` restores the BLAS thread environment variables of the calling process when it finishes.
+- `models.usadel` and `models.usadel_multilayer`: the BCS Debye cutoff is now k_B·Θ_D (ħω_D), as in
+  Zobrist (2022) Eq. 2.7 and the `superconductivity` package. The internal package used π·k_B·Θ_D, a
+  transcription slip. Because the coupling is calibrated from T_c with the same cutoff, results change by
+  ≲ 4e-4 (relative): Δ, T_c, depairing current. Two side effects: `gap_self_consistent` now requires
+  k_B·Θ_D ≥ 4(4Δ_guess + α), i.e. Θ_D ≳ 28 T_c (≈ 9 T_c before), which Nb only just meets; and the
+  near-interface nodes of a transparent (R_B = 0) bilayer converge slightly more slowly.
+- Licensed under GPL-3.0-only (the internal package claimed MIT), because parts are adapted from mkidcalculator,
+  which is GPL-3.0. See `THIRD_PARTY_NOTICES.md`.
+- New: `mkidtools.simulate`, `mkidtools.datasets`, `mkidtools.fitting.fit_s21_many`.
+- Docstrings rewritten to remove references to internal data sets and analyses; no numerical code changed apart
+  from the items above.

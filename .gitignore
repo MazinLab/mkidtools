@@ -1,0 +1,36 @@
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.eggs/
+.venv/
+
+# Testing / coverage
+.pytest_cache/
+.coverage
+htmlcov/
+.hypothesis/
+.ruff_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Generated output
+diagnostic_plots/
+site/
+tutorial_output/
+
+# Real tutorial data never goes in git (see docs/getting-started/tutorial-data.md)
+tutorial_data/
+*.npy
+
+# Agent work reports
+.agent_reports/
+
+# mkdocs-jupyter cache
+.cache/

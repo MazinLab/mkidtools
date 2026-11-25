@@ -1,0 +1,18 @@
+# Conda environment for using or developing mkidtools.
+#   conda env create -f environment.yml
+#   conda activate mkidtools
+name: mkidtools
+channels:
+  - conda-forge
+dependencies:
+  - python=3.13
+  - numpy>=2.0
+  - scipy>=1.10
+  - matplotlib>=3.6
+  - lmfit>=1.2
+  - pyyaml>=6.0
+  - pandas>=2.0
+  - jupyterlab
+  - pip
+  - pip:
+      - -e ".[dev,docs]"

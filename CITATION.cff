@@ -1,0 +1,91 @@
+cff-version: 1.2.0
+message: >-
+  If you use mkidtools in your research, please cite it as below. mkidtools builds on N. Zobrist's
+  mkidcalculator, loopfit and superconductivity packages; please also cite the works listed under
+  "references" that are relevant to your analysis (see docs/references.md for the full bibliography).
+title: "mkidtools: analysis tools for microwave kinetic inductance detectors"
+type: software
+version: 0.1.0
+license: GPL-3.0-only
+authors:
+  - family-names: Arena
+    given-names: Michael
+keywords:
+  - MKID
+  - kinetic inductance detector
+  - superconducting resonator
+  - Mattis-Bardeen
+  - optimal filter
+references:
+  - type: software
+    title: mkidcalculator
+    authors:
+      - family-names: Zobrist
+        given-names: Nicholas
+    url: "https://github.com/zobristnicholas/mkidcalculator"
+    license: GPL-3.0-only
+  - type: software
+    title: loopfit
+    authors:
+      - family-names: Zobrist
+        given-names: Nicholas
+    url: "https://github.com/zobristnicholas/loopfit"
+    license: MIT
+  - type: software
+    title: superconductivity
+    authors:
+      - family-names: Zobrist
+        given-names: Nicholas
+    url: "https://github.com/zobristnicholas/superconductivity"
+    license: MIT
+  - type: thesis
+    title: "Improving the Resolving Power of Ultraviolet to Near-Infrared Microwave Kinetic Inductance Detectors"
+    authors:
+      - family-names: Zobrist
+        given-names: Nicholas
+    thesis-type: "Ph.D. dissertation"
+    institution:
+      name: "University of California, Santa Barbara"
+    year: 2022
+    url: "https://escholarship.org/uc/item/0rw66345"
+  - type: article
+    title: "Improving the dynamic range of single photon counting kinetic inductance detectors"
+    authors:
+      - family-names: Zobrist
+        given-names: Nicholas
+      - family-names: Klimovich
+        given-names: N.
+      - family-names: Eom
+        given-names: B.
+      - family-names: Coiffard
+        given-names: G.
+      - family-names: Daal
+        given-names: M.
+      - family-names: Swimmer
+        given-names: N.
+      - family-names: Steiger
+        given-names: S.
+      - family-names: Bumble
+        given-names: B.
+      - family-names: LeDuc
+        given-names: H. G.
+      - family-names: Day
+        given-names: P. K.
+      - family-names: Mazin
+        given-names: B. A.
+    journal: "Journal of Astronomical Telescopes, Instruments, and Systems"
+    volume: 7
+    start: "010501"
+    year: 2021
+    doi: "10.1117/1.JATIS.7.1.010501"
+  - type: article
+    title: "Superconducting Microresonators: Physics and Applications"
+    authors:
+      - family-names: Zmuidzinas
+        given-names: Jonas
+    journal: "Annual Review of Condensed Matter Physics"
+    volume: 3
+    start: 169
+    end: 214
+    year: 2012
+    doi: "10.1146/annurev-conmatphys-020911-125022"

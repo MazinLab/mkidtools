@@ -1,0 +1,3 @@
+# Tutorial datasets
+
+::: mkidtools.datasets

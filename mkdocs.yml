@@ -1,0 +1,127 @@
+site_name: mkidtools
+site_description: Analysis tools for microwave kinetic inductance detectors (MKIDs)
+repo_name: mkidtools
+docs_dir: docs
+strict: true
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - navigation.footer
+    - search.suggest
+    - content.code.copy
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+exclude_docs: |
+  hooks/
+
+hooks:
+  - docs/hooks/notebook_links.py
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - footnotes
+  - tables
+  - def_list
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.arithmatex:
+      generic: true
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
+
+extra_javascript:
+  - javascripts/mathjax.js
+  - https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js
+
+plugins:
+  - search
+  - mkdocs-jupyter:
+      include: ["tutorials/*.ipynb"]
+      execute: false
+      include_source: true
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            docstring_style: numpy
+            extensions:
+              - docs/hooks/sphinx_roles.py:SphinxRoles
+            show_source: false
+            members_order: source
+            show_root_heading: true
+            show_root_full_path: true
+            heading_level: 2
+            merge_init_into_class: true
+            separate_signature: true
+            show_signature_annotations: true
+            filters: ["!^_"]
+            docstring_section_style: table
+
+nav:
+  - Home: index.md
+  - Getting started:
+      - Installation: getting-started/installation.md
+      - Quickstart: getting-started/quickstart.md
+      - Using your own data: getting-started/your-own-data.md
+      - Tutorial datasets: getting-started/tutorial-data.md
+  - Tutorials:
+      - tutorials/index.md
+      - 1. Fitting a resonator: tutorials/01_s21_resonator_fit.ipynb
+      - 2. Finding resonators on a feedline: tutorials/02_find_resonators.ipynb
+      - 3. Temperature sweeps and the gap: tutorials/03_temperature_sweep_gap.ipynb
+      - 4. Power sweeps and nonlinearity: tutorials/04_power_sweep_nonlinearity.ipynb
+      - 5. Analog pulses to energy resolution: tutorials/05_analog_pulses_energy_resolution.ipynb
+      - 6. Proximity-effect bilayers: tutorials/06_proximity_bilayer.ipynb
+  - Physics background:
+      - MKID primer: background/mkid-primer.md
+      - The S21 resonator model: background/s21-model.md
+      - Mattis–Bardeen conductivity: background/mattis-bardeen.md
+      - Two-level systems: background/tls.md
+      - Readout heating: background/readout-heating.md
+      - IQ inversion: background/iq-inversion.md
+      - Proximity effect (Usadel): background/proximity-effect.md
+      - Relation to mkidcalculator: background/relation-to-mkidcalculator.md
+      - Package design: background/design.md
+      - Glossary: background/glossary.md
+  - How-to guides:
+      - Data formats: how-to/data-formats.md
+      - Parallel processing: how-to/parallel.md
+      - Large datasets: how-to/large-datasets.md
+      - Fitting tips: how-to/fitting-tips.md
+  - API reference:
+      - api/index.md
+      - Data containers: api/data.md
+      - Loading data (io): api/io.md
+      - Fitting: api/fitting.md
+      - Physics models: api/models.md
+      - Pulse processing: api/pulses.md
+      - Finding resonators: api/resonator_id.md
+      - Simulated data: api/simulate.md
+      - Tutorial datasets: api/datasets.md
+  - References: references.md
+  - Contributing: contributing.md
+  - Changelog: changelog.md

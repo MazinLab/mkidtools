@@ -1,0 +1,76 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mkidtools"
+version = "0.1.0"
+description = "Analysis tools for microwave kinetic inductance detectors: S21 resonator fits, temperature and power sweeps, analog-readout pulse processing, and superconductivity models"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "GPL-3.0-only"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
+keywords = ["MKID", "superconducting resonator", "kinetic inductance", "Mattis-Bardeen", "S21", "optimal filter"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+dependencies = [
+    "numpy>=2.0",
+    "scipy>=1.10",
+    "matplotlib>=3.6",
+    "lmfit>=1.2",
+    "pyyaml>=6.0",
+    "pandas>=2.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4",
+    "pytest-cov>=4.0",
+    "hypothesis>=6.80",
+    "ruff>=0.4",
+    "sympy>=1.12",
+    "nbmake>=1.5",
+    "ipykernel>=6.0",
+]
+docs = [
+    "mkdocs-material>=9.5",
+    "mkdocstrings[python]>=0.25",
+    "mkdocs-jupyter>=0.24",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mkidtools"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["mkidtools"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers"
+markers = [
+    "unit: fast, deterministic unit tests",
+    "integration: end-to-end tests on synthetic data",
+    "diagnostic: generates plots for human review (skipped by default; use --diagnostic to run)",
+    "realdata: needs the tutorial datasets (set MKIDTOOLS_TUTORIAL_DATA); skipped when absent",
+]
+
+[tool.coverage.run]
+source = ["mkidtools"]
+omit = ["tests/*"]
+
+[tool.coverage.report]
+show_missing = true

@@ -1,0 +1,3 @@
+# Simulated data
+
+::: mkidtools.simulate
