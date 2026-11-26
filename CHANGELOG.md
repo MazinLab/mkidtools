@@ -42,9 +42,9 @@ unchanged, so code written for the internal package needs only the import name c
   k_B·Θ_D ≥ 4(4Δ_guess + α), i.e. Θ_D ≳ 28 T_c (≈ 9 T_c before), which Nb only just meets; and the
   near-interface nodes of a transparent (R_B = 0) bilayer converge slightly more slowly.
 - `models.usadel_multilayer`: the minigap fold refinement (`minigap`, `solve_spectral`) no longer raises
-  "fold refinement did not converge" for weakly coupled stacks. There, κ ∝ e^{2ψ_max} ∝ R_B stalls Newton
-  above its fixed step floor, which made the failure erratic and platform-dependent; for TiN/Hf it covered
-  R_B ≈ 4e-6–7e-5 Ω m². The refinement now also stops when E_g has stopped changing and the componentwise
+  "fold refinement did not converge" for weakly coupled stacks. There, κ ∝ e^{2ψ_max} (~R_B^{4/3} for
+  TiN/Hf) stalls Newton above its fixed step floor, which made the failure erratic and platform-dependent;
+  for TiN/Hf it covered R_B ≈ 4e-6–7e-5 Ω m². The refinement now also stops when E_g has stopped changing and the componentwise
   backward error is at the rounding level. Results are bitwise unchanged wherever it converged before.
 - `models.multilayer_conductivity`: the peak grading of the energy grid now starts at 1e-12 of its segment
   (was 1e-7). That resolves the coherence peak of a high-gap layer behind an opaque interface, which is

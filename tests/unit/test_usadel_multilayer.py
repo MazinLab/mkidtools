@@ -693,10 +693,11 @@ def test_weak_coupling_fold_is_rounding_limited(T):
     """Weakly coupled TiN/Hf: the minigap fold is found although it is ill-conditioned.
 
     The fold sits at large psi (the Hf layer close to its own BCS edge), where the fold
-    system's condition number grows like exp(2 max psi) ~ R_B and Newton stalls on a rounding
-    floor above any fixed step tolerance.  Across that window the returned point must still be
-    a regular fold (c2 < 0) whose residual is at the rounding level of its own evaluation, and
-    the minigap shift above the bare Hf gap must be first order in the tunnelling rate, ~1/R_B.
+    system's condition number grows like exp(2 max psi), roughly R_B^{4/3}, and Newton stalls
+    on a rounding floor above any fixed step tolerance.  Across that window the returned point
+    must still be a regular fold (c2 < 0) whose residual is at the rounding level of its own
+    evaluation, and the minigap shift above the bare Hf gap must be first order in the
+    tunnelling rate, ~1/R_B.
     """
     from mkidtools.models.usadel_multilayer import _fold_backward_error, _parts
 

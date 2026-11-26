@@ -1831,11 +1831,12 @@ def _fold(sub, idx, Dt, at, E_ref) -> FoldPoint:
     if not ok:
         # The step test assumes a rounding floor below 1e-8.  At weak coupling the fold sits at
         # large psi (a nearly bulk layer close to its own BCS edge, where psi diverges), the
-        # condition number of this system grows like exp(2 max psi) ~ R_B, and Newton stalls
-        # on a higher floor: psi wanders along the null vector v while E_g is fixed to the last
-        # bit.  Accept such an iterate once E has stopped moving and every row's residual is at
-        # the rounding error of its own evaluation (the exact fold of a problem perturbed by
-        # <= n eps).  Along v, psi at E_g is in any case defined only to ~|c| (eps E_g)^(1/2).
+        # condition number of this system grows like exp(2 max psi) (~R_B^{4/3} for TiN/Hf),
+        # and Newton stalls on a higher floor: psi wanders along the null vector v while E_g is
+        # fixed to the last bit.  Accept such an iterate once E has stopped moving and every
+        # row's residual is at the rounding error of its own evaluation (the exact fold of a
+        # problem perturbed by <= n eps).  Along v, psi at E_g is in any case defined only to
+        # ~|c| (eps E_g)^(1/2).
         eps = float(np.finfo(float).eps)
 
         def at_rounding(Y, d):
