@@ -1979,7 +1979,15 @@ def _complex_newton(sys, idx, theta, kz, Dt, at, tol=1e-12, max_iter=10):
 
 
 def _continue(
-    params, solve_at, theta0, p0, max_jump=0.5, min_frac=1e-6, detour=None, detour_frac=1e-3
+    params,
+    solve_at,
+    theta0,
+    p0,
+    max_jump=0.5,
+    min_frac=1e-6,
+    detour=None,
+    detour_frac=1e-3,
+    p_to_E=None,
 ):
     """Natural-parameter continuation through ``params`` (monotone), with bisection substeps.
 
@@ -1987,7 +1995,9 @@ def _continue(
     number of Newton solves.  If the bisection towards a target shrinks below ``detour_frac``
     of the step and ``detour(p_from, p_to, theta_from) -> theta_to`` is given, the step is
     taken along that detour instead (``solve_spectral``: a path through the upper half plane
-    around a near-singular coherence peak).
+    around a near-singular coherence peak).  If it reaches its floor ``min_frac |p|`` first,
+    ``RuntimeError`` is raised: the parameter grid is too coarse for the solution there.
+    ``p_to_E`` (parameter -> energy [J]) only serves to report that point as an energy.
     """
     hist_p = [p0]
     hist_t = [theta0]
@@ -2036,7 +2046,16 @@ def _continue(
             else:
                 mid = 0.5 * (p_cur + p_try)
                 if abs(mid - p_cur) <= min_frac * max(abs(p_cur), abs(p_try), 1e-300):
-                    raise RuntimeError(f"continuation stalled at parameter {p_try:g}")
+                    msg = f"continuation stalled at parameter {p_try:g}"
+                    if p_to_E is not None:
+                        msg += (
+                            f" (E = {p_to_E(p_try) / E_CHARGE * 1e6:.9g} ueV): the solution"
+                            " changes faster between neighbouring energies than bisection can"
+                            " follow, i.e. the energy grid does not resolve a sharp spectral"
+                            " feature there (e.g. the coherence peak or gap edge of a layer"
+                            " behind a very opaque interface)"
+                        )
+                    raise RuntimeError(msg)
                 todo.append(mid)
             if len(hist_p) > 8:
                 hist_p = hist_p[-4:]
@@ -2205,7 +2224,7 @@ def solve_spectral(
                     return solve_E(Ea + (Eb - Ea) * t + 1j * h * math.sin(math.pi * t), guess)
 
                 ts = np.linspace(0.0, 1.0, 9)[1:]
-                sols, ns = _continue(ts, solve_t, th_a, 0.0)
+                sols, ns = _continue(ts, solve_t, th_a, 0.0, p_to_E=lambda t: Ea + (Eb - Ea) * t)
                 return sols[-1], ns
 
             return detour
@@ -2213,7 +2232,12 @@ def solve_spectral(
         if broadened:
             order = np.argsort(-E)
             sols, ns = _continue(
-                E[order], solve_E, th_top, E_start, detour=make_detour(lambda e: e)
+                E[order],
+                solve_E,
+                th_top,
+                E_start,
+                detour=make_detour(lambda e: e),
+                p_to_E=lambda e: e,
             )
             n_solves += ns
             th_all = np.empty((nE, idx.size), dtype=complex)
@@ -2239,6 +2263,7 @@ def solve_spectral(
                     th_top,
                     math.sqrt(E_start - Egc),
                     detour=make_detour(lambda uv, Egc=Egc: Egc + uv * uv),
+                    p_to_E=lambda uv, Egc=Egc: Egc + uv * uv,
                 )
                 n_solves += ns
                 tmp = np.empty((u.size, idx.size), dtype=complex)

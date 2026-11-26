@@ -5,12 +5,14 @@ Gamma -> 0, per layer; (b) sigma_2 against the Matsubara stiffness at every node
 sigma_2 hbar omega/sigma_n -> 2 S (Richardson in omega); (c) pair breaking (hbar omega > 2 Delta)
 against the T = 0 MB closed form; (d) energy-grid convergence and smoothness in R_B; (e) the slab
 transfer matrix against the uniform-film closed form and the first-order internal-inductance
-formula (``docs/derivations/usadel_multilayer_d7_nam_kk_and_slab.py``).
+formula (``docs/derivations/usadel_multilayer_d7_nam_kk_and_slab.py``); (f) opaque interfaces:
+the high-gap layer's narrow coherence peak resolved, and the warning for an unresolved edge.
 """
 
 from __future__ import annotations
 
 import math
+import warnings
 
 import numpy as np
 import pytest
@@ -153,6 +155,49 @@ def test_grid_convergence_and_smoothness_in_rb():
     # O(h^2) truncation only: no kinks from moving knots
     assert np.all(np.abs(der[1] / der[2] - 1) < 1e-3)
     assert np.all(np.abs(der[0] / der[2] - 1) < 1e-2)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("RB", [3e-8, 1e-6])
+def test_opaque_interface_tin_peak_resolved(RB):
+    """Behind a very opaque barrier the TiN coherence peak is only ~hbar/(4 e^2 N0 d R_B) wide.
+
+    That is the McMillan coupling energy: 88 peV at R_B = 3e-8 and 2.6 peV at 1e-6 Ohm m^2.
+    The peak grading resolves it, so sigma_2 at every TiN node still meets the Matsubara
+    stiffness to 3e-7.  A grading that
+    started at 1e-7 of the segment missed by 6e-5 at 3e-8 and stalled from 1e-7 on.  The
+    turn-over of the Hf edge is not resolved at these R_B, and conductivity_profile warns.
+    """
+    g = solve_gap(Stack((TIN, HF), (RB,)), 0.02, options=UsadelOptions(nodes=(40, 56)))
+    with pytest.warns(RuntimeWarning, match="turns over from its BCS-like form"):
+        c = conductivity_profile(g, [OMEGA, OMEGA / 2, OMEGA / 4])
+    R00 = _static_extrapolation(c)
+    assert np.max(np.abs(R00[g.layer == 0] - 1)) < 3e-7
+
+
+@pytest.mark.unit
+def test_unresolved_edge_turnover_warning():
+    """The warning starts where the Hf-edge turn-over outgrows the knots next to it.
+
+    At R_B = 1e-9 sigma at the Hf nodes is still accurate to 1e-8, so no warning.  At 1e-8 the
+    error is 5e-6 and it must warn.
+    """
+    for RB, expected in ((1e-9, False), (1e-8, True)):
+        g = solve_gap(Stack((TIN, HF), (RB,)), 0.02)
+        with warnings.catch_warnings(record=True) as rec:
+            warnings.simplefilter("always")
+            conductivity_profile(g, OMEGA, nodes=[0])
+        assert any("turns over from its BCS-like form" in str(w.message) for w in rec) is expected
+
+
+@pytest.mark.unit
+def test_scaled_grid_refines_peak_start_not_edge_start():
+    """scaled() shrinks peak_first with the knot density, but keeps edge_first: a closer edge
+    start adds rounding noise from the ill-conditioned theta near a BCS-like edge."""
+    g2 = DEFAULT_GRID.scaled(2.0)
+    assert g2.peak_first == DEFAULT_GRID.peak_first / 2
+    assert g2.edge_first == DEFAULT_GRID.edge_first
+    assert g2.m == 2 * DEFAULT_GRID.m
 
 
 @pytest.mark.unit

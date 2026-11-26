@@ -37,7 +37,8 @@ Tabulation and quadrature
   own edge) and the local gap peaks of the high-gap layers.  Every knot is a fixed fraction of
   its segment, so the number and order of knots never change and each moves linearly with its
   anchors.  At an edge the knots are uniform in ``(E - E_e)^{1/2}`` after a geometric start
-  (5e-9 of the segment); at a peak geometric from 1e-7 of the segment.
+  (5e-9 of the segment); at a peak geometric from 1e-12 of the segment.  Both starts must
+  resolve features that narrow as ``R_B`` grows at an opaque interface (see :class:`GridOptions`).
 * **Interpolant.**  Per part, ``G(s) = s n``, ``s p`` is a not-a-knot cubic spline in
   ``s = |E - E_e|^{1/2}`` on each side of the part's edge ``E_e``.  ``theta`` is analytic in
   ``s`` at a square-root fold, and ``s n`` also stays analytic at a BCS-like
@@ -71,6 +72,7 @@ import dataclasses
 import functools
 import math
 import time
+import warnings
 from collections.abc import Sequence
 
 import numpy as np
@@ -120,12 +122,26 @@ class GridOptions:
     m : int
         Knots on each half-segment adjoining an edge or a flat end.  Default 300.
     peak_first : float
-        First geometric offset from a peak anchor, as a fraction of the segment.  Default 1e-7.
+        First geometric offset from a peak anchor, as a fraction of the segment.  Default
+        1e-12.  It must be below the width of the peak.  At an opaque interface that width is
+        the high-gap layer's McMillan coupling energy, ``hbar/(4 e^2 N0 d R_B)``, which falls as
+        ``1/R_B``.  For 13 nm TiN on Hf it is 26 peV at ``R_B = 1e-7 Ohm m^2``, against
+        ``1e-12`` of the 0.55 meV segment, 5e-4 peV.  A coarser start leaves the peak
+        unresolved: the conductivity loses accuracy without warning, and once a knot step
+        spans the peak the continuation fails.
     peak_ratio : float
         Growth ratio of the geometric offsets at a peak.  Default 1.05.
     edge_first : float
         First knot from an edge in ``t = (2 (E - E_e)/L)^{1/2}`` (``L`` the segment), i.e. an
-        energy offset ``edge_first^2 L/2``.  Default 1e-4.
+        energy offset ``edge_first^2 L/2``.  Default 1e-4, i.e. ``5e-9 L``.  Don't make it
+        much smaller.  Just above a BCS-like edge, theta is ill-conditioned: its rounding error
+        grows as ``(E - E_e)^{-1/2}``, so knots placed closer pick up noise that the spline
+        passes into sigma.  Against Mattis--Bardeen for a uniform layer, sigma_2 agrees to
+        ``<= 6e-9`` at 1e-4, ``4e-8`` at 3e-5 and ``1.5e-6`` at 1e-6.  The price is that the
+        fold-to-BCS crossover of a weakly coupled layer is unresolved once it is narrower
+        than ``5e-9 L``.  Its width falls roughly as ``R_B^{-4/3}``, so for Hf under 13 nm
+        TiN the error at the Hf nodes is 5e-6 at ``R_B = 1e-8 Ohm m^2`` and 1e-4 at 1e-7;
+        :func:`conductivity_profile` warns when this happens.
     edge_ratio : float
         Growth ratio of the geometric part of the edge grading in ``t``.  Default 1.1.
     n_sparse : int
@@ -147,7 +163,7 @@ class GridOptions:
     """
 
     m: int = 300
-    peak_first: float = 1e-7
+    peak_first: float = 1e-12
     peak_ratio: float = 1.05
     edge_first: float = 1e-4
     edge_ratio: float = 1.1
@@ -158,12 +174,20 @@ class GridOptions:
     far_factor: float = 1e5
 
     def scaled(self, factor: float) -> GridOptions:
-        """A grid with ``factor`` times the knot density (for convergence checks)."""
+        """A grid with ``factor`` times the knot density (for convergence checks).
+
+        ``peak_first`` shrinks by ``factor`` too, so the check also covers the narrowest peak
+        the grid has to resolve.  ``edge_first`` is kept, because a closer edge start adds
+        rounding noise rather than resolution (see ``edge_first``).  So this check cannot
+        reveal an unresolved fold-to-BCS crossover; :func:`conductivity_profile` warns about
+        that case instead.
+        """
         return dataclasses.replace(
             self,
             m=int(round(self.m * factor)),
             n_sparse=int(round(self.n_sparse * factor)),
             n_far=int(round(self.n_far * factor)),
+            peak_first=self.peak_first / factor,
             peak_ratio=1.0 + (self.peak_ratio - 1.0) / factor,
             edge_ratio=1.0 + (self.edge_ratio - 1.0) / factor,
         )
@@ -619,6 +643,57 @@ def _stiffness(gap: GapResult) -> NDArray[np.float64]:
     return gap.matsubara.w_current @ np.sin(gap.theta) ** 2
 
 
+# Warn when the turn-over of a minigap edge is narrower than this many times the distance to the
+# farther of its two neighbouring knots.  Calibration: 13 nm TiN on 80 nm Hf, 20 mK, 3.51 GHz.
+# sigma_2 error at the Hf nodes against a resolved grid, by ratio:
+#   44 (R_B = 1e-9 Ohm m^2): 1e-8;  10 (3e-9): 1.6e-7;  2.2 (1e-8): 5e-6;  0.1 (1e-7): 1e-4.
+_CROSSOVER_FACTOR = 20.0
+
+
+def _crossover_width(fold) -> float:
+    """Energy [J] over which ``max psi`` rises its last unit before the fold (inf if none).
+
+    Below the minigap of a weakly coupled layer, the sub-gap branch follows its BCS-like form
+    ``psi ~ atanh(E/Delta)`` almost to ``E_g``, and turns over into the square-root fold only
+    within this width, which falls roughly as ``R_B^{-4/3}`` (measured for TiN/Hf).
+    """
+    if fold.kind != "fold" or len(fold.path) < 2:
+        return math.inf
+    Es = np.array([e for e, _ in fold.path])
+    pm = np.array([float(np.max(p)) for _, p in fold.path])
+    target = float(np.max(fold.psi)) - 1.0
+    below = np.nonzero(pm <= target)[0]
+    if below.size == 0 or below[-1] + 1 >= pm.size:
+        return math.inf
+    i = below[-1]
+    E1 = Es[i] + (Es[i + 1] - Es[i]) * (target - pm[i]) / (pm[i + 1] - pm[i])
+    return float(fold.E_g - E1)
+
+
+def _warn_unresolved_crossover(folds, E: NDArray) -> None:
+    """RuntimeWarning for each fold edge whose turn-over the neighbouring knots do not resolve."""
+    for f in folds:
+        width = _crossover_width(f)
+        if not math.isfinite(width):
+            continue
+        Eg = f.E_g
+        lo, hi = E[Eg > E], E[Eg < E]
+        spacing = max(Eg - lo.max() if lo.size else 0.0, hi.min() - Eg if hi.size else 0.0)
+        if width < _CROSSOVER_FACTOR * spacing:
+            peV = _const.e * 1e-12
+            warnings.warn(
+                f"conductivity_profile: the minigap edge at {f.E_g / (_const.e * 1e-6):.6g} ueV "
+                f"turns over from its BCS-like form within ~{width / peV:.3g} peV, which the "
+                f"neighbouring energy knots ({spacing / peV:.3g} peV away) do not resolve "
+                "(a weakly coupled layer behind a very opaque interface).  sigma at that layer "
+                "may then be off by more than 1e-7, and by up to ~1e-4 when the turn-over is "
+                "10 times narrower than the knot spacing.  A smaller GridOptions.edge_first "
+                "does not help (see its notes).",
+                RuntimeWarning,
+                stacklevel=3,
+            )
+
+
 def conductivity_profile(
     gap: GapResult,
     omega: float | ArrayLike,
@@ -654,6 +729,14 @@ def conductivity_profile(
     Returns
     -------
     ConductivityProfile
+
+    Warns
+    -----
+    RuntimeWarning
+        If the energy knots next to a minigap edge do not resolve where it turns over from its
+        BCS-like form.  The turn-over narrows roughly as ``R_B^{-4/3}`` behind an opaque
+        interface, and sigma at that layer is then less accurate than ~1e-7 (see
+        ``GridOptions.edge_first``).
 
     Notes
     -----
@@ -706,6 +789,7 @@ def conductivity_profile(
     # parts and their edges
     if spectral.mode == "hard_gap":
         parts = [(f.nodes, f.E_g, f.kind) for f in spectral.folds]
+        _warn_unresolved_crossover(spectral.folds, E)
     else:
         parts = [(idx, 0.0, "broadened") for idx in sys.components()]
     want = np.ones(Nz, dtype=bool) if nodes is None else np.isin(np.arange(Nz), nodes)

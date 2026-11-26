@@ -46,6 +46,17 @@ unchanged, so code written for the internal package needs only the import name c
   above its fixed step floor, which made the failure erratic and platform-dependent; for TiN/Hf it covered
   R_B ≈ 4e-6–7e-5 Ω m². The refinement now also stops when E_g has stopped changing and the componentwise
   backward error is at the rounding level. Results are bitwise unchanged wherever it converged before.
+- `models.multilayer_conductivity`: the peak grading of the energy grid now starts at 1e-12 of its segment
+  (was 1e-7). That resolves the coherence peak of a high-gap layer behind an opaque interface, which is
+  only about its McMillan coupling energy ħ/(4e²N₀dR_B) wide (26 peV for 13 nm TiN at R_B = 1e-7 Ω m²).
+  - For TiN/Hf, σ₂ at the TiN nodes now matches the Matsubara stiffness to 1e-7 up to R_B = 1e-6. Before,
+    it was 6e-5 off at 3e-8, and `conductivity_profile` raised "continuation stalled" from 1e-7 up.
+  - Ordinary stacks change by ≤ 2e-10, and uniform or decoupled layers not at all.
+  - `GridOptions.scaled` now refines the peak start as well.
+  - A new `RuntimeWarning` flags a minigap edge whose turn-over from its BCS form is narrower than the
+    knots next to it; σ at that layer is then off by more than 1e-7, up to ~1e-4. The edge start is
+    unchanged, because θ just above a BCS-like edge is ill-conditioned and closer knots add noise.
+  - The "continuation stalled" error from `solve_spectral` now names the energy and the likely cause.
 - Licensed under GPL-3.0-only (the internal package claimed MIT), because parts are adapted from mkidcalculator,
   which is GPL-3.0. See `THIRD_PARTY_NOTICES.md`.
 - New: `mkidtools.simulate`, `mkidtools.datasets`, `mkidtools.fitting.fit_s21_many`.
