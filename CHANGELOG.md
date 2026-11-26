@@ -41,6 +41,26 @@ unchanged, so code written for the internal package needs only the import name c
   ≲ 4e-4 (relative): Δ, T_c, depairing current. Two side effects: `gap_self_consistent` now requires
   k_B·Θ_D ≥ 4(4Δ_guess + α), i.e. Θ_D ≳ 28 T_c (≈ 9 T_c before), which Nb only just meets; and the
   near-interface nodes of a transparent (R_B = 0) bilayer converge slightly more slowly.
+- `models.usadel_multilayer`: the minigap fold refinement (`minigap`, `solve_spectral`) no longer raises
+  "fold refinement did not converge" for weakly coupled stacks. There, κ ∝ e^{2ψ_max} (~R_B^{4/3} for
+  TiN/Hf) stalls Newton above its fixed step floor, which made the failure erratic and platform-dependent;
+  for TiN/Hf it covered R_B ≈ 4e-6–7e-5 Ω m². The same happened for nanometre-thin, stiff layers (the
+  McMillan tests), whose E_g jitters by ~1e-10 at the floor; those failed on CI's Accelerate-backed numpy
+  and passed by chance with OpenBLAS. The refinement now also stops when the componentwise backward error
+  is at the rounding level (≤ n ε) and E moved by less than √ε relative. Results are bitwise unchanged
+  wherever it converged before. 144 extreme-disparity S/N stacks that previously failed 4–7 times
+  (depending on BLAS) now all converge, with E_g agreeing across BLAS builds to 5e-9.
+- `models.multilayer_conductivity`: the peak grading of the energy grid now starts at 1e-12 of its segment
+  (was 1e-7). That resolves the coherence peak of a high-gap layer behind an opaque interface, which is
+  only about its McMillan coupling energy ħ/(4e²N₀dR_B) wide (26 peV for 13 nm TiN at R_B = 1e-7 Ω m²).
+  - For TiN/Hf, σ₂ at the TiN nodes now matches the Matsubara stiffness to 1e-7 up to R_B = 1e-6. Before,
+    it was 6e-5 off at 3e-8, and `conductivity_profile` raised "continuation stalled" from 1e-7 up.
+  - Ordinary stacks change by ≤ 2e-10, and uniform or decoupled layers not at all.
+  - `GridOptions.scaled` now refines the peak start as well.
+  - A new `RuntimeWarning` flags a minigap edge whose turn-over from its BCS form is narrower than the
+    knots next to it; σ at that layer is then off by more than 1e-7, up to ~1e-4. The edge start is
+    unchanged, because θ just above a BCS-like edge is ill-conditioned and closer knots add noise.
+  - The "continuation stalled" error from `solve_spectral` now names the energy and the likely cause.
 - Licensed under GPL-3.0-only (the internal package claimed MIT), because parts are adapted from mkidcalculator,
   which is GPL-3.0. See `THIRD_PARTY_NOTICES.md`.
 - New: `mkidtools.simulate`, `mkidtools.datasets`, `mkidtools.fitting.fit_s21_many`.

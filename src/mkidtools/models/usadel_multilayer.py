@@ -1687,7 +1687,12 @@ def _converged(dn: float, dprev: float, scale: float, tol: float) -> bool:
     return dn < 1e-8 * scale and dn > 0.2 * dprev
 
 
-def _newton_real(fun, jac, x, tol=1e-13, max_iter=20):
+def _newton_real(fun, jac, x, tol=1e-13, max_iter=20, accept=None):
+    """Equilibrated real Newton iteration.
+
+    Stops when :func:`_converged` holds or, if given, when ``accept(x, d)`` returns True for
+    the new iterate ``x`` and the step ``d`` just taken.  Returns ``(x, ok, iterations)``.
+    """
     dprev = math.inf
     for k in range(max_iter):
         r = fun(x)
@@ -1704,8 +1709,46 @@ def _newton_real(fun, jac, x, tol=1e-13, max_iter=20):
         dn = float(np.max(np.abs(d)))
         if _converged(dn, dprev, max(1.0, float(np.max(np.abs(x)))), tol):
             return x, True, k + 1
+        if accept is not None and accept(x, d):
+            return x, True, k + 1
         dprev = dn
     return x, False, max_iter
+
+
+def _fold_backward_error(sub, Y, Dt, at, lvec) -> float:
+    """Componentwise backward error of the fold system at ``Y = (psi, v, E)`` (dimensionless).
+
+    Each row of ``R(psi, E) = 0``, ``J v = 0``, ``l.v = 1`` contributes its residual divided by
+    the sum of the absolute values of its terms.  A value ``b`` means ``Y`` is the exact fold
+    of the same equations with every term perturbed by at most ``b`` relative.  That is the
+    best floating point can attain however ill-conditioned the fold is: a few unit roundoffs,
+    up to ``n eps`` for the length-``n`` collocation rows.
+
+    References
+    ----------
+    W. Oettli and W. Prager, Numer. Math. 6, 405 (1964); N. J. Higham, *Accuracy and
+    Stability of Numerical Algorithms*, 2nd ed. (SIAM, 2002), Ch. 7.
+    """
+    n = sub.n
+    p, v, E = Y[:n], Y[n : 2 * n], Y[2 * n]
+    ii = sub.ii
+    ch, sh = np.cosh(p), np.sinh(p)
+    absL = np.abs(sub.Lmat)
+    sR = absL @ np.abs(p)
+    sR[ii] += (np.abs(E * ch) + np.abs(Dt * sh) + np.abs(at * sh * ch))[ii]
+    sJ = absL @ np.abs(v)
+    sJ[ii] += ((np.abs(E * sh) + np.abs(Dt * ch) + np.abs(at * np.cosh(2.0 * p))) * np.abs(v))[ii]
+    if sub.kl_r.size:
+        dp = p[sub.kl_r] - p[sub.kl_l]
+        sR[sub.kl_r] += sub.kl_s * np.abs(np.sinh(dp))
+        sJ[sub.kl_r] += sub.kl_s * np.cosh(dp) * (np.abs(v[sub.kl_r]) + np.abs(v[sub.kl_l]))
+    rR = _psi_res(sub, p, E, Dt, at)
+    rJ = _psi_jac(sub, p, E, Dt, at) @ v
+    sl = float(np.abs(lvec) @ np.abs(v)) + 1.0
+    # a row whose terms all vanish has an exactly zero residual
+    bR = np.abs(rR) / np.where(sR > 0.0, sR, 1.0)
+    bJ = np.abs(rJ) / np.where(sJ > 0.0, sJ, 1.0)
+    return float(max(np.max(bR), np.max(bJ), abs(lvec @ v - 1.0) / sl))
 
 
 def _fold(sub, idx, Dt, at, E_ref) -> FoldPoint:
@@ -1786,7 +1829,27 @@ def _fold(sub, idx, Dt, at, E_ref) -> FoldPoint:
     Y0 = np.concatenate([X_fold[:n], v0 / (lvec @ v0), [X_fold[n]]])
     Y, ok, _ = _newton_real(funf, jacf, Y0, tol=1e-15, max_iter=30)
     if not ok:
-        Y, ok, _ = _newton_real(funf, jacf, Y, tol=1e-13, max_iter=30)
+        # The step test assumes a rounding floor below 1e-8; two cases stall above it.
+        # (1) Weak coupling: the fold sits at large psi (a nearly bulk layer close to its own
+        # BCS edge), the condition number grows like exp(2 max psi) (~R_B^{4/3} for TiN/Hf),
+        # and psi wanders along the null vector v while E_g is fixed to the last bit.
+        # (2) A thin, stiff layer (e.g. 1 nm N in the McMillan limit): its collocation rows
+        # are huge terms that cancel, so their residual is only known to eps |L||psi| and E_g
+        # itself jitters by ~1e-10 relative.  Whether a noise step happens to pass the stall
+        # test then depends on the BLAS.
+        # Accept an iterate once every row's residual is at the rounding error of its own
+        # evaluation (the exact fold of a problem perturbed by <= n eps) and E moved by less
+        # than sqrt(eps) relative, which bounds the jitter left in E_g.  Along v, psi at E_g
+        # is in any case defined only to ~|c| (eps E_g)^(1/2).
+        eps = float(np.finfo(float).eps)
+        e_tol = math.sqrt(eps)
+
+        def at_rounding(Y, d):
+            return abs(d[2 * n]) <= e_tol * abs(Y[2 * n]) and (
+                _fold_backward_error(sub, Y, Dt, at, lvec) <= n * eps
+            )
+
+        Y, ok, _ = _newton_real(funf, jacf, Y, tol=1e-13, max_iter=30, accept=at_rounding)
     if not ok:
         raise RuntimeError("fold refinement did not converge")
     p, v, Eg = Y[:n], Y[n : 2 * n], Y[2 * n]
@@ -1841,7 +1904,9 @@ def minigap(gap: GapResult, *, return_folds: bool = False):
     Below ``E_g`` the solution is ``theta = pi/2 + i psi`` with real ``psi``.  Its branch from
     ``E = 0`` is followed by pseudo-arclength continuation until ``dE/ds`` changes sign; the
     fold is then solved as the augmented system ``R(psi, E) = 0, J v = 0, l.v = 1`` (Newton,
-    quadratic), so ``E_g`` is exact to rounding and a smooth function of every parameter.
+    quadratic), so ``E_g`` is exact to its rounding floor and a smooth function of every
+    parameter.  That floor is a few ulp in general, but ~1e-10 relative (at most
+    ``sqrt(eps)``, enforced) for a nanometre-thin, stiff layer whose collocation terms cancel.
     """
     _require_converged(gap)
     if any(lay.Gamma > 0 for lay in gap.stack.layers):
@@ -1922,7 +1987,15 @@ def _complex_newton(sys, idx, theta, kz, Dt, at, tol=1e-12, max_iter=10):
 
 
 def _continue(
-    params, solve_at, theta0, p0, max_jump=0.5, min_frac=1e-6, detour=None, detour_frac=1e-3
+    params,
+    solve_at,
+    theta0,
+    p0,
+    max_jump=0.5,
+    min_frac=1e-6,
+    detour=None,
+    detour_frac=1e-3,
+    p_to_E=None,
 ):
     """Natural-parameter continuation through ``params`` (monotone), with bisection substeps.
 
@@ -1930,7 +2003,9 @@ def _continue(
     number of Newton solves.  If the bisection towards a target shrinks below ``detour_frac``
     of the step and ``detour(p_from, p_to, theta_from) -> theta_to`` is given, the step is
     taken along that detour instead (``solve_spectral``: a path through the upper half plane
-    around a near-singular coherence peak).
+    around a near-singular coherence peak).  If it reaches its floor ``min_frac |p|`` first,
+    ``RuntimeError`` is raised: the parameter grid is too coarse for the solution there.
+    ``p_to_E`` (parameter -> energy [J]) only serves to report that point as an energy.
     """
     hist_p = [p0]
     hist_t = [theta0]
@@ -1979,7 +2054,16 @@ def _continue(
             else:
                 mid = 0.5 * (p_cur + p_try)
                 if abs(mid - p_cur) <= min_frac * max(abs(p_cur), abs(p_try), 1e-300):
-                    raise RuntimeError(f"continuation stalled at parameter {p_try:g}")
+                    msg = f"continuation stalled at parameter {p_try:g}"
+                    if p_to_E is not None:
+                        msg += (
+                            f" (E = {p_to_E(p_try) / E_CHARGE * 1e6:.9g} ueV): the solution"
+                            " changes faster between neighbouring energies than bisection can"
+                            " follow, i.e. the energy grid does not resolve a sharp spectral"
+                            " feature there (e.g. the coherence peak or gap edge of a layer"
+                            " behind a very opaque interface)"
+                        )
+                    raise RuntimeError(msg)
                 todo.append(mid)
             if len(hist_p) > 8:
                 hist_p = hist_p[-4:]
@@ -2148,7 +2232,7 @@ def solve_spectral(
                     return solve_E(Ea + (Eb - Ea) * t + 1j * h * math.sin(math.pi * t), guess)
 
                 ts = np.linspace(0.0, 1.0, 9)[1:]
-                sols, ns = _continue(ts, solve_t, th_a, 0.0)
+                sols, ns = _continue(ts, solve_t, th_a, 0.0, p_to_E=lambda t: Ea + (Eb - Ea) * t)
                 return sols[-1], ns
 
             return detour
@@ -2156,7 +2240,12 @@ def solve_spectral(
         if broadened:
             order = np.argsort(-E)
             sols, ns = _continue(
-                E[order], solve_E, th_top, E_start, detour=make_detour(lambda e: e)
+                E[order],
+                solve_E,
+                th_top,
+                E_start,
+                detour=make_detour(lambda e: e),
+                p_to_E=lambda e: e,
             )
             n_solves += ns
             th_all = np.empty((nE, idx.size), dtype=complex)
@@ -2182,6 +2271,7 @@ def solve_spectral(
                     th_top,
                     math.sqrt(E_start - Egc),
                     detour=make_detour(lambda uv, Egc=Egc: Egc + uv * uv),
+                    p_to_E=lambda uv, Egc=Egc: Egc + uv * uv,
                 )
                 n_solves += ns
                 tmp = np.empty((u.size, idx.size), dtype=complex)
