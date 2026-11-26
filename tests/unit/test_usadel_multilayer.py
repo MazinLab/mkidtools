@@ -672,6 +672,33 @@ def test_gapless_dos_at_zero_energy():
     assert abs(sp2.dos[0, -1] - sp2.dos[1, -1]) < 1e-6
 
 
+@pytest.mark.unit
+def test_fold_fallback_accepts_jittering_thin_layer_fold(monkeypatch):
+    """Thin, stiff N layer (the one-sided McMillan case) at the rounding floor of its fold.
+
+    The 1 nm layer's collocation rows are huge cancelling terms, so after the quadratic phase
+    the backward error sits at ~eps while E_g jitters by ~1e-10 relative.  The fixed step
+    test accepted that only when a noise step happened to land in its stall window, which
+    depends on the BLAS (Accelerate lost, OpenBLAS won).  This disables the stall branch for
+    the refinement (tol <= 1e-13; minigap makes no other such call), so the backward-error
+    fallback alone must return the same E_g, on any BLAS.
+    """
+    import mkidtools.models.usadel_multilayer as M
+
+    Delta = 0.2 * MEV
+    S = Layer(d=20e-9, rho=1e-11, T_c=0.0, D=1e-2)
+    N = Layer(d=1e-9, rho=1e-7, T_c=0.0, D=1e-3)
+    g = fixed_gap(Stack((S, N), (1e-11,)), 0.01, [Delta, 0.0], options=UsadelOptions(nodes=12))
+    ref = minigap(g)
+    real = M._converged
+
+    def no_stall(dn, dprev, scale, tol):
+        return dn < tol * scale if tol <= 1e-13 else real(dn, dprev, scale, tol)
+
+    monkeypatch.setattr(M, "_converged", no_stall)
+    assert abs(minigap(g) / ref - 1) < 1e-8
+
+
 @pytest.mark.integration
 # 1e-9: well-conditioned fold; 1e-5, 3e-5: ill-conditioned folds (psi_max ~ 14); 1e-3: the
 # sub-gap branch crosses psi = 15 first and is treated as a degenerate (BCS-like) edge

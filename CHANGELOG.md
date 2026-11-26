@@ -44,8 +44,12 @@ unchanged, so code written for the internal package needs only the import name c
 - `models.usadel_multilayer`: the minigap fold refinement (`minigap`, `solve_spectral`) no longer raises
   "fold refinement did not converge" for weakly coupled stacks. There, κ ∝ e^{2ψ_max} (~R_B^{4/3} for
   TiN/Hf) stalls Newton above its fixed step floor, which made the failure erratic and platform-dependent;
-  for TiN/Hf it covered R_B ≈ 4e-6–7e-5 Ω m². The refinement now also stops when E_g has stopped changing and the componentwise
-  backward error is at the rounding level. Results are bitwise unchanged wherever it converged before.
+  for TiN/Hf it covered R_B ≈ 4e-6–7e-5 Ω m². The same happened for nanometre-thin, stiff layers (the
+  McMillan tests), whose E_g jitters by ~1e-10 at the floor; those failed on CI's Accelerate-backed numpy
+  and passed by chance with OpenBLAS. The refinement now also stops when the componentwise backward error
+  is at the rounding level (≤ n ε) and E moved by less than √ε relative. Results are bitwise unchanged
+  wherever it converged before. 144 extreme-disparity S/N stacks that previously failed 4–7 times
+  (depending on BLAS) now all converge, with E_g agreeing across BLAS builds to 5e-9.
 - `models.multilayer_conductivity`: the peak grading of the energy grid now starts at 1e-12 of its segment
   (was 1e-7). That resolves the coherence peak of a high-gap layer behind an opaque interface, which is
   only about its McMillan coupling energy ħ/(4e²N₀dR_B) wide (26 peV for 13 nm TiN at R_B = 1e-7 Ω m²).

@@ -1829,18 +1829,23 @@ def _fold(sub, idx, Dt, at, E_ref) -> FoldPoint:
     Y0 = np.concatenate([X_fold[:n], v0 / (lvec @ v0), [X_fold[n]]])
     Y, ok, _ = _newton_real(funf, jacf, Y0, tol=1e-15, max_iter=30)
     if not ok:
-        # The step test assumes a rounding floor below 1e-8.  At weak coupling the fold sits at
-        # large psi (a nearly bulk layer close to its own BCS edge, where psi diverges), the
-        # condition number of this system grows like exp(2 max psi) (~R_B^{4/3} for TiN/Hf),
-        # and Newton stalls on a higher floor: psi wanders along the null vector v while E_g is
-        # fixed to the last bit.  Accept such an iterate once E has stopped moving and every
-        # row's residual is at the rounding error of its own evaluation (the exact fold of a
-        # problem perturbed by <= n eps).  Along v, psi at E_g is in any case defined only to
-        # ~|c| (eps E_g)^(1/2).
+        # The step test assumes a rounding floor below 1e-8; two cases stall above it.
+        # (1) Weak coupling: the fold sits at large psi (a nearly bulk layer close to its own
+        # BCS edge), the condition number grows like exp(2 max psi) (~R_B^{4/3} for TiN/Hf),
+        # and psi wanders along the null vector v while E_g is fixed to the last bit.
+        # (2) A thin, stiff layer (e.g. 1 nm N in the McMillan limit): its collocation rows
+        # are huge terms that cancel, so their residual is only known to eps |L||psi| and E_g
+        # itself jitters by ~1e-10 relative.  Whether a noise step happens to pass the stall
+        # test then depends on the BLAS.
+        # Accept an iterate once every row's residual is at the rounding error of its own
+        # evaluation (the exact fold of a problem perturbed by <= n eps) and E moved by less
+        # than sqrt(eps) relative, which bounds the jitter left in E_g.  Along v, psi at E_g
+        # is in any case defined only to ~|c| (eps E_g)^(1/2).
         eps = float(np.finfo(float).eps)
+        e_tol = math.sqrt(eps)
 
         def at_rounding(Y, d):
-            return abs(d[2 * n]) <= 4.0 * eps * abs(Y[2 * n]) and (
+            return abs(d[2 * n]) <= e_tol * abs(Y[2 * n]) and (
                 _fold_backward_error(sub, Y, Dt, at, lvec) <= n * eps
             )
 
@@ -1899,7 +1904,9 @@ def minigap(gap: GapResult, *, return_folds: bool = False):
     Below ``E_g`` the solution is ``theta = pi/2 + i psi`` with real ``psi``.  Its branch from
     ``E = 0`` is followed by pseudo-arclength continuation until ``dE/ds`` changes sign; the
     fold is then solved as the augmented system ``R(psi, E) = 0, J v = 0, l.v = 1`` (Newton,
-    quadratic), so ``E_g`` is exact to rounding and a smooth function of every parameter.
+    quadratic), so ``E_g`` is exact to its rounding floor and a smooth function of every
+    parameter.  That floor is a few ulp in general, but ~1e-10 relative (at most
+    ``sqrt(eps)``, enforced) for a nanometre-thin, stiff layer whose collocation terms cancel.
     """
     _require_converged(gap)
     if any(lay.Gamma > 0 for lay in gap.stack.layers):
