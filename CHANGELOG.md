@@ -41,6 +41,11 @@ unchanged, so code written for the internal package needs only the import name c
   ≲ 4e-4 (relative): Δ, T_c, depairing current. Two side effects: `gap_self_consistent` now requires
   k_B·Θ_D ≥ 4(4Δ_guess + α), i.e. Θ_D ≳ 28 T_c (≈ 9 T_c before), which Nb only just meets; and the
   near-interface nodes of a transparent (R_B = 0) bilayer converge slightly more slowly.
+- `models.usadel_multilayer`: the minigap fold refinement (`minigap`, `solve_spectral`) no longer raises
+  "fold refinement did not converge" for weakly coupled stacks. There, κ ∝ e^{2ψ_max} ∝ R_B stalls Newton
+  above its fixed step floor, which made the failure erratic and platform-dependent; for TiN/Hf it covered
+  R_B ≈ 4e-6–7e-5 Ω m². The refinement now also stops when E_g has stopped changing and the componentwise
+  backward error is at the rounding level. Results are bitwise unchanged wherever it converged before.
 - Licensed under GPL-3.0-only (the internal package claimed MIT), because parts are adapted from mkidcalculator,
   which is GPL-3.0. See `THIRD_PARTY_NOTICES.md`.
 - New: `mkidtools.simulate`, `mkidtools.datasets`, `mkidtools.fitting.fit_s21_many`.

@@ -1687,7 +1687,12 @@ def _converged(dn: float, dprev: float, scale: float, tol: float) -> bool:
     return dn < 1e-8 * scale and dn > 0.2 * dprev
 
 
-def _newton_real(fun, jac, x, tol=1e-13, max_iter=20):
+def _newton_real(fun, jac, x, tol=1e-13, max_iter=20, accept=None):
+    """Equilibrated real Newton iteration.
+
+    Stops when :func:`_converged` holds or, if given, when ``accept(x, d)`` returns True for
+    the new iterate ``x`` and the step ``d`` just taken.  Returns ``(x, ok, iterations)``.
+    """
     dprev = math.inf
     for k in range(max_iter):
         r = fun(x)
@@ -1704,8 +1709,46 @@ def _newton_real(fun, jac, x, tol=1e-13, max_iter=20):
         dn = float(np.max(np.abs(d)))
         if _converged(dn, dprev, max(1.0, float(np.max(np.abs(x)))), tol):
             return x, True, k + 1
+        if accept is not None and accept(x, d):
+            return x, True, k + 1
         dprev = dn
     return x, False, max_iter
+
+
+def _fold_backward_error(sub, Y, Dt, at, lvec) -> float:
+    """Componentwise backward error of the fold system at ``Y = (psi, v, E)`` (dimensionless).
+
+    Each row of ``R(psi, E) = 0``, ``J v = 0``, ``l.v = 1`` contributes its residual divided by
+    the sum of the absolute values of its terms.  A value ``b`` means ``Y`` is the exact fold
+    of the same equations with every term perturbed by at most ``b`` relative.  That is the
+    best floating point can attain however ill-conditioned the fold is: a few unit roundoffs,
+    up to ``n eps`` for the length-``n`` collocation rows.
+
+    References
+    ----------
+    W. Oettli and W. Prager, Numer. Math. 6, 405 (1964); N. J. Higham, *Accuracy and
+    Stability of Numerical Algorithms*, 2nd ed. (SIAM, 2002), Ch. 7.
+    """
+    n = sub.n
+    p, v, E = Y[:n], Y[n : 2 * n], Y[2 * n]
+    ii = sub.ii
+    ch, sh = np.cosh(p), np.sinh(p)
+    absL = np.abs(sub.Lmat)
+    sR = absL @ np.abs(p)
+    sR[ii] += (np.abs(E * ch) + np.abs(Dt * sh) + np.abs(at * sh * ch))[ii]
+    sJ = absL @ np.abs(v)
+    sJ[ii] += ((np.abs(E * sh) + np.abs(Dt * ch) + np.abs(at * np.cosh(2.0 * p))) * np.abs(v))[ii]
+    if sub.kl_r.size:
+        dp = p[sub.kl_r] - p[sub.kl_l]
+        sR[sub.kl_r] += sub.kl_s * np.abs(np.sinh(dp))
+        sJ[sub.kl_r] += sub.kl_s * np.cosh(dp) * (np.abs(v[sub.kl_r]) + np.abs(v[sub.kl_l]))
+    rR = _psi_res(sub, p, E, Dt, at)
+    rJ = _psi_jac(sub, p, E, Dt, at) @ v
+    sl = float(np.abs(lvec) @ np.abs(v)) + 1.0
+    # a row whose terms all vanish has an exactly zero residual
+    bR = np.abs(rR) / np.where(sR > 0.0, sR, 1.0)
+    bJ = np.abs(rJ) / np.where(sJ > 0.0, sJ, 1.0)
+    return float(max(np.max(bR), np.max(bJ), abs(lvec @ v - 1.0) / sl))
 
 
 def _fold(sub, idx, Dt, at, E_ref) -> FoldPoint:
@@ -1786,7 +1829,21 @@ def _fold(sub, idx, Dt, at, E_ref) -> FoldPoint:
     Y0 = np.concatenate([X_fold[:n], v0 / (lvec @ v0), [X_fold[n]]])
     Y, ok, _ = _newton_real(funf, jacf, Y0, tol=1e-15, max_iter=30)
     if not ok:
-        Y, ok, _ = _newton_real(funf, jacf, Y, tol=1e-13, max_iter=30)
+        # The step test assumes a rounding floor below 1e-8.  At weak coupling the fold sits at
+        # large psi (a nearly bulk layer close to its own BCS edge, where psi diverges), the
+        # condition number of this system grows like exp(2 max psi) ~ R_B, and Newton stalls
+        # on a higher floor: psi wanders along the null vector v while E_g is fixed to the last
+        # bit.  Accept such an iterate once E has stopped moving and every row's residual is at
+        # the rounding error of its own evaluation (the exact fold of a problem perturbed by
+        # <= n eps).  Along v, psi at E_g is in any case defined only to ~|c| (eps E_g)^(1/2).
+        eps = float(np.finfo(float).eps)
+
+        def at_rounding(Y, d):
+            return abs(d[2 * n]) <= 4.0 * eps * abs(Y[2 * n]) and (
+                _fold_backward_error(sub, Y, Dt, at, lvec) <= n * eps
+            )
+
+        Y, ok, _ = _newton_real(funf, jacf, Y, tol=1e-13, max_iter=30, accept=at_rounding)
     if not ok:
         raise RuntimeError("fold refinement did not converge")
     p, v, Eg = Y[:n], Y[n : 2 * n], Y[2 * n]

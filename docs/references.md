@@ -484,6 +484,17 @@ All four packages are by Nicholas Zobrist.
 
     Used in: `models.usadel_multilayer` (fold of the minigap edge).
 
+- <a id="oettli1964"></a>W. Oettli and W. Prager, "Compatibility of approximate solution of linear equations with
+  given error bounds for coefficients and right-hand sides," *Numer. Math.* **6**, 405–409 (1964).
+  [doi:10.1007/BF01386090](https://doi.org/10.1007/BF01386090)
+
+    Used in: `models.usadel_multilayer` (componentwise backward error that stops the fold refinement).
+
+- <a id="higham2002"></a>N. J. Higham, *Accuracy and Stability of Numerical Algorithms*, 2nd ed. (SIAM, Philadelphia,
+  2002), Ch. 7. [doi:10.1137/1.9780898718027](https://doi.org/10.1137/1.9780898718027)
+
+    Used in: `models.usadel_multilayer` (componentwise backward error that stops the fold refinement).
+
 - <a id="dowell1971"></a>M. Dowell and P. Jarratt, "A modified regula falsi method for computing the root of an
   equation," *BIT* **11**, 168–174 (1971). [doi:10.1007/BF01934364](https://doi.org/10.1007/BF01934364)
 

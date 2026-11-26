@@ -673,20 +673,9 @@ def test_gapless_dos_at_zero_energy():
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize(
-    "RB",
-    [
-        1e-9,
-        pytest.param(
-            1e-5,
-            marks=pytest.mark.xfail(
-                strict=False,
-                reason="known fragile: the fold refinement of the spectral continuation does not "
-                "always converge at this very weak coupling (platform- and parameter-sensitive)",
-            ),
-        ),
-    ],
-)
+# 1e-9: well-conditioned fold; 1e-5, 3e-5: ill-conditioned folds (psi_max ~ 14); 1e-3: the
+# sub-gap branch crosses psi = 15 first and is treated as a degenerate (BCS-like) edge
+@pytest.mark.parametrize("RB", [1e-9, 1e-5, 3e-5, 1e-3])
 def test_weak_coupling_spectral_does_not_crash(RB):
     """At weak coupling the TiN edge is a near-singular peak; the continuation detours
     through the upper half plane instead of stalling, and E_g tends to the bare Hf gap."""
@@ -696,6 +685,37 @@ def test_weak_coupling_spectral_does_not_crash(RB):
     Eg_hf = minigap(solve_gap(Stack((HF,)), 0.02))
     assert abs(sp.E_g / Eg_hf - 1) < 1e-3
     assert np.all(np.isfinite(sp.cos_theta)) and np.min(sp.dos) > -1e-9
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("T", [0.02, 0.021])
+def test_weak_coupling_fold_is_rounding_limited(T):
+    """Weakly coupled TiN/Hf: the minigap fold is found although it is ill-conditioned.
+
+    The fold sits at large psi (the Hf layer close to its own BCS edge), where the fold
+    system's condition number grows like exp(2 max psi) ~ R_B and Newton stalls on a rounding
+    floor above any fixed step tolerance.  Across that window the returned point must still be
+    a regular fold (c2 < 0) whose residual is at the rounding level of its own evaluation, and
+    the minigap shift above the bare Hf gap must be first order in the tunnelling rate, ~1/R_B.
+    """
+    from mkidtools.models.usadel_multilayer import _fold_backward_error, _parts
+
+    Eg_hf = minigap(solve_gap(Stack((HF,)), T))
+    RBs = np.logspace(-6.5, -4.5, 6)  # max psi at the fold 11.7 ... 14.5, below the psi = 15 cut
+    Egs = []
+    for RB in RBs:
+        g = solve_gap(Stack((TIN, HF), (RB,)), T)
+        Eg, (fold,) = minigap(g, return_folds=True)
+        assert fold.kind == "fold" and fold.c2 < 0
+        _, sub, Dt, at, _ = _parts(g)[0]
+        Y = np.concatenate([fold.psi, fold.v, [Eg / g.sys.E_ref]])
+        lvec = fold.v / (fold.v @ fold.v)
+        assert _fold_backward_error(sub, Y, Dt, at, lvec) <= sub.n * np.finfo(float).eps
+        Egs.append(Eg)
+    Egs = np.array(Egs)
+    assert np.all(np.diff(Egs) < 0)  # weaker coupling, smaller proximity shift
+    shift_times_RB = (Egs / Eg_hf - 1) * RBs
+    assert np.max(np.abs(shift_times_RB / shift_times_RB[-1] - 1)) < 1e-2
 
 
 def dataclasses_replace(layer, **kw):
