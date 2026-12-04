@@ -5,12 +5,23 @@ film, the solver computes the resonance frequency, the current density, and the 
 fraction of each material. It works on a uniform grid with an FFT-accelerated method of moments for
 the capacitance. See ``docs/background/em-solver.md``.
 
-This module provides the geometry layer: layouts and materials (:mod:`~mkidtools.em.layout`),
-grids, exact rasterisation and conductor classification (:mod:`~mkidtools.em.grid`), and
-parametric test layouts (:mod:`~mkidtools.em.shapes`).
+Modules: layouts and materials (:mod:`~mkidtools.em.layout`); grids, exact rasterisation and
+conductor classification (:mod:`~mkidtools.em.grid`); parametric test layouts
+(:mod:`~mkidtools.em.shapes`); the kinetic-inductance operator (:mod:`~mkidtools.em.kinetic`); the
+method-of-moments capacitance (:mod:`~mkidtools.em.electrostatics`); and the mode solver
+(:mod:`~mkidtools.em.mode`).
+
+Example
+-------
+>>> from mkidtools import em
+>>> lay = em.shapes.lekid()
+>>> mats = em.MaterialMap.uniform(em.Material(10e-12), ["metal"])
+>>> mode = em.solve_layout(lay, mats, em.Substrate(11.45), h=2e-6)[0]   # doctest: +SKIP
+>>> mode.f_r, mode.alpha                                                  # doctest: +SKIP
 """
 
 from mkidtools.em import shapes
+from mkidtools.em.electrostatics import CapacitanceSolver, ChargeSolution, Substrate
 from mkidtools.em.errors import ConvergenceError, GeometryError, GeometryWarning
 from mkidtools.em.grid import (
     Grid,
@@ -24,24 +35,45 @@ from mkidtools.em.grid import (
     detect_lattice,
     rasterize,
 )
+from mkidtools.em.kinetic import KineticOperator, kinetic_operator, terminal_inductance
 from mkidtools.em.layout import Layout, Material, MaterialMap
+from mkidtools.em.mode import (
+    Extrapolation,
+    ModeResult,
+    ModeSolver,
+    infer_sheet_inductance,
+    richardson,
+    solve_layout,
+)
 
 __all__ = [
+    "CapacitanceSolver",
+    "ChargeSolution",
     "ConvergenceError",
+    "Extrapolation",
     "GeometryError",
     "GeometryWarning",
     "Grid",
+    "KineticOperator",
     "Lattice",
     "Layout",
     "Material",
     "MaterialMap",
+    "ModeResult",
+    "ModeSolver",
     "Raster",
     "Regions",
+    "Substrate",
     "classify",
     "connected_components",
     "corner_contacts",
     "coverage",
     "detect_lattice",
+    "infer_sheet_inductance",
+    "kinetic_operator",
     "rasterize",
+    "richardson",
     "shapes",
+    "solve_layout",
+    "terminal_inductance",
 ]

@@ -162,3 +162,23 @@ def test_uniaxial_and_line_helpers():
     assert cpw.line_impedance(L, C) == pytest.approx(50.0)
     assert cpw.phase_velocity(L, C) == pytest.approx(1 / np.sqrt(L * C))
     assert cpw.quarter_wave_frequency(5e-3, L, C) == pytest.approx(1 / (4 * 5e-3 * np.sqrt(L * C)))
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "s_um,Lm_gao,g_gao",
+    [(0.6, 0.52e-6, 1.8e6), (1.5, 0.49e-6, 0.74e6), (3.0, 0.47e-6, 0.39e6), (6.0, 0.46e-6, 0.2e6)],
+)
+def test_thin_film_cpw_matches_gao_2008_fig_3_9(s_um, Lm_gao, g_gao):
+    """Gao (2008) Fig. 3.9: L = L_m + g L_s fitted to Chang's variational code for 20 nm films,
+    centre strip : gap = 3 : 2, L_s = 0..2.5 pH/sq. The legend gives two significant figures."""
+    w = s_um * 1e-6
+    gap = w * 2 / 3
+    Ls = np.linspace(0.1e-12, 2.5e-12, 9)
+    gw = 20 * (w + 2 * gap)
+    L = [cpw.cpw_inductance_per_length(w, gap, x, ground_width=gw).total for x in Ls]
+    g, Lm = np.polyfit(Ls, L, 1)
+    assert Lm == pytest.approx(Lm_gao, rel=0.035)
+    assert g == pytest.approx(g_gao, rel=0.03)
+    # the fitted intercept exceeds the perfect-conductor inductance: it absorbs field penetration
+    assert Lm > cpw.cpw_geometric_inductance_per_length(w, gap, ground_width=20 * (w + 2 * gap))

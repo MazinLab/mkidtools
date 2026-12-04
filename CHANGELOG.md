@@ -22,13 +22,20 @@ unchanged, so code written for the internal package needs only the import name c
   calibration and resolving power (`mkidtools.pulses`).
 - Physics models: S21, nonlinearity, TLS, BCS gap, Mattis–Bardeen, readout heating, exact IQ inversion, multilayer
   Usadel proximity-effect solver and electrodynamics (`mkidtools.models`).
-- Documentation site, six tutorial notebooks, synthetic-data generators (`mkidtools.simulate`) and CI.
+- Documentation site, seven tutorial notebooks, synthetic-data generators (`mkidtools.simulate`) and CI.
 - Geometry layer of a quasi-static electromagnetic solver for planar resonators (`mkidtools.em`):
   layouts from GDSII (optional `em` extra, `gdstk`) or parametric generators (strip, plate, washer, CPW,
   quarter-wave CPW, lumped-element resonator, hybrid two-material resonator), materials and material maps,
   lattice detection, exact area-coverage rasterisation and island/feedline/ground classification. CPW line
   parameters from conformal maps and a thin-film (Pearl) cross-section solver valid for any Pearl length
-  (`mkidtools.models.cpw`). The mode solver, magnetic inductance, response maps and Q_c follow.
+  (`mkidtools.models.cpw`), checked against the conformal map and against Gao (2008) Fig. 3.9.
+- Kinetic-inductance mode solver (`mkidtools.em.solve_layout`, `ModeSolver`): multi-material finite-volume
+  kinetic operator, FFT method-of-moments capacitance, and inexact block inverse iteration for K φ = ω² C φ. Gives
+  the resonance frequency, current density, kinetic-inductance fraction and effective squares per material, and
+  the charge induced on the feedline. Changing a sheet inductance re-solves by Rayleigh–Ritz without new
+  electrostatics; `infer_sheet_inductance` finds the L_s that matches a measured f_r; `richardson` extrapolates
+  in the cell size. About 3 s for a 250 µm resonator at h = 1 and 0.5 µm on an 8-core laptop
+  (`tools/bench_em.py`). Magnetic inductance, response maps and Q_c follow.
 
 ### Changes relative to the internal predecessor
 

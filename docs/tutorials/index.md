@@ -4,7 +4,7 @@ The tutorials are Jupyter notebooks. Each one teaches one MKID measurement workf
 explains the physics first, then runs the analysis with `mkidtools`, and after every plot it says what to look at
 and what it means. Each notebook ends with a short "Try it yourself" list of exercises and a list of references.
 
-## The six tutorials
+## The seven tutorials
 
 | # | Notebook | What it covers |
 |---|---|---|
@@ -14,6 +14,7 @@ and what it means. Each notebook ends with a short "Try it yourself" list of exe
 | 4 | [Power sweeps and nonlinearity](04_power_sweep_nonlinearity.ipynb) | Stored energy and photon number versus readout power, kinetic-inductance nonlinearity and bifurcation, TLS saturation and readout heating. Per-power fits compared with a joint fit across powers (`fit_power_sweep`), model comparison by BIC (`fit_power_sweep_ladder`), profile-likelihood intervals, and why the input attenuation limits every fitted photon scale. |
 | 5 | [Analog pulses to energy resolution](05_analog_pulses_energy_resolution.ipynb) | Analog (IQ-mixer) readout: from a resonator sweep, noise and photon pulses to an optimal filter, pulse-height histograms and the energy resolution. |
 | 6 | [Proximity-effect bilayers](06_proximity_bilayer.ipynb) | A superconductor in contact with a normal metal or a lower-$T_\mathrm{c}$ superconductor, solved with the Usadel equation: the bilayer $T_\mathrm{c}$ versus thickness, the gap through the film, the minigap in the density of states, the role of the interface resistance, and the sheet kinetic inductance. |
+| 7 | [Planar resonators from a layout](07_planar_resonator_em.ipynb) | The quasi-static electromagnetic solver `mkidtools.em`: from a layout (GDSII or generated) to a grid, then the resonance frequency, the current density and the kinetic-inductance fraction of each material; grid extrapolation, inferring a film's sheet inductance from a measured frequency, and the active fraction of a hybrid resonator. |
 
 ## Suggested order
 
@@ -32,6 +33,9 @@ After that:
   background.
 - **6** stands apart: it uses only the physics models, not measured sweeps. It is for designing or understanding
   bilayer films, and reads best after Tutorial 3.
+- **7** also stands apart: it computes resonator properties from a layout, for designing resonators and for reading
+  a film's sheet inductance off a measured frequency. It needs no other tutorial; Tutorial 3 explains what the
+  kinetic-inductance fraction does to the temperature response.
 
 ## What you need to know
 

@@ -96,6 +96,7 @@ nav:
       - 4. Power sweeps and nonlinearity: tutorials/04_power_sweep_nonlinearity.ipynb
       - 5. Analog pulses to energy resolution: tutorials/05_analog_pulses_energy_resolution.ipynb
       - 6. Proximity-effect bilayers: tutorials/06_proximity_bilayer.ipynb
+      - 7. Planar resonators from a layout: tutorials/07_planar_resonator_em.ipynb
   - Physics background:
       - MKID primer: background/mkid-primer.md
       - The S21 resonator model: background/s21-model.md
