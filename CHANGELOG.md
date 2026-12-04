@@ -22,7 +22,7 @@ unchanged, so code written for the internal package needs only the import name c
   calibration and resolving power (`mkidtools.pulses`).
 - Physics models: S21, nonlinearity, TLS, BCS gap, Mattis–Bardeen, readout heating, exact IQ inversion, multilayer
   Usadel proximity-effect solver and electrodynamics (`mkidtools.models`).
-- Documentation site, seven tutorial notebooks, synthetic-data generators (`mkidtools.simulate`) and CI.
+- Documentation site, eight tutorial notebooks, synthetic-data generators (`mkidtools.simulate`) and CI.
 - Geometry layer of a quasi-static electromagnetic solver for planar resonators (`mkidtools.em`):
   layouts from GDSII (optional `em` extra, `gdstk`) or parametric generators (strip, plate, washer, CPW,
   quarter-wave CPW, lumped-element resonator, hybrid two-material resonator), materials and material maps,
@@ -43,7 +43,14 @@ unchanged, so code written for the internal package needs only the import name c
   material (the active α of hybrids), L_geo and currents on all metal. Checked against the 1-D thin-film CPW
   (quarter-wave resonator to 0.13–0.3 %) and the zero-thickness strip formula (0.09 %). About 1 s extra at
   h = 0.5 µm for a 250 µm resonator. `shapes.lekid(closed_cutout=True)` encloses the resonator in a ground
-  ring, which carries a zero-fluxoid circulating current. Response maps and Q_c follow.
+  ring, which carries a zero-fluxoid circulating current.
+- Response to quasiparticles and pulse maps versus absorption position (`em.response_map`, `em.PulseMap`): the
+  per-cell response of the mode (``d(δf/f)/dN = −S₂w/4N₀Δ₀At`` with ``w`` the cell's share of the inductive energy,
+  summing to the usual −(α/2)S₂x_qp), and linear quasiparticle diffusion with uniform loss, evolved once as the
+  adjoint problem by a shift-and-invert Lanczos exponential, so pulses, snapshots, matched-filter amplitudes and
+  amplitude histograms for uniform illumination are available for every absorption point (≈0.1 s per map).
+  Checked against dense matrix exponentials, forward diffusion from a point, and the 1-D Neumann series. Tutorial 08.
+  Q_c and quasiparticle trapping in hybrid resonators follow.
 
 ### Changes relative to the internal predecessor
 

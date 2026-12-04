@@ -9,8 +9,9 @@ Modules: layouts and materials (:mod:`~mkidtools.em.layout`); grids, exact raste
 conductor classification (:mod:`~mkidtools.em.grid`); parametric test layouts
 (:mod:`~mkidtools.em.shapes`); the kinetic-inductance operator (:mod:`~mkidtools.em.kinetic`); the
 method-of-moments capacitance (:mod:`~mkidtools.em.electrostatics`); the magnetic inductance and
-currents on all metal (:mod:`~mkidtools.em.magnetostatics`); and the mode solver
-(:mod:`~mkidtools.em.mode`).
+currents on all metal (:mod:`~mkidtools.em.magnetostatics`); the mode solver
+(:mod:`~mkidtools.em.mode`); and the response to quasiparticles and pulse shapes versus absorption
+position (:mod:`~mkidtools.em.response`, :mod:`~mkidtools.em.diffusion`).
 
 Example
 -------
@@ -23,6 +24,7 @@ Example
 """
 
 from mkidtools.em import shapes
+from mkidtools.em.diffusion import PulseMap, diffusion_laplacian, normal_state_diffusion
 from mkidtools.em.electrostatics import CapacitanceSolver, ChargeSolution, Substrate
 from mkidtools.em.errors import ConvergenceError, GeometryError, GeometryWarning
 from mkidtools.em.grid import (
@@ -48,6 +50,7 @@ from mkidtools.em.mode import (
     richardson,
     solve_layout,
 )
+from mkidtools.em.response import FilmResponse, ResponseMap, response_map
 
 __all__ = [
     "CapacitanceSolver",
@@ -55,6 +58,7 @@ __all__ = [
     "ConvergenceError",
     "CurrentSolution",
     "Extrapolation",
+    "FilmResponse",
     "GeometryError",
     "GeometryWarning",
     "Grid",
@@ -66,17 +70,22 @@ __all__ = [
     "MaterialMap",
     "ModeResult",
     "ModeSolver",
+    "PulseMap",
     "Raster",
     "Regions",
+    "ResponseMap",
     "Substrate",
     "classify",
     "connected_components",
     "corner_contacts",
     "coverage",
     "detect_lattice",
+    "diffusion_laplacian",
     "infer_sheet_inductance",
     "kinetic_operator",
+    "normal_state_diffusion",
     "rasterize",
+    "response_map",
     "richardson",
     "shapes",
     "solve_layout",

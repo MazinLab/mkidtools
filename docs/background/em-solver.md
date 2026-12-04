@@ -10,9 +10,10 @@ kinetic-inductance fraction of each material, and the coupling quality factor.
 !!! note "Status"
     The solver is being added in stages. This release contains the CPW line models, the geometry layer, the mode
     solver (resonance frequency, current density, kinetic-inductance fraction per material, sheet inductance inferred
-    from a measured frequency) and the magnetic (geometric) inductance, including the kinetic inductance of the
-    ground plane. Response and pulse maps versus photon absorption position, and the coupling quality factor, follow
-    in later releases; see the [changelog](../changelog.md).
+    from a measured frequency), the magnetic (geometric) inductance including the kinetic inductance of the ground
+    plane, and the response to quasiparticles with pulse shapes versus photon absorption position. The coupling
+    quality factor and quasiparticle trapping in hybrid resonators follow in later releases; see the
+    [changelog](../changelog.md).
 
 ## Which model to use
 
@@ -21,6 +22,7 @@ kinetic-inductance fraction of each material, and the coupling quality factor.
 | Straight CPW, perfect screening | `cpw_capacitance_per_length`, `cpw_geometric_inductance_per_length` | $C'$, $L'_\mathrm{geo}$ (finite ground planes, finite or metal-backed substrate) | microseconds |
 | Straight CPW or any set of parallel coplanar strips with kinetic inductance | `cpw_inductance_per_length`, `thin_film_line_inductance` | $L'$, its kinetic and magnetic parts, current distribution $K(x)$, for any Pearl length | ~10 ms |
 | Arbitrary planar layout, kinetic inductance only | `em.solve_layout`, `em.ModeSolver` | $f_r$, $K(x,y)$, kinetic $\alpha$ per material, $L_s$ from a measured $f_r$ | ~3 s for a 250 µm resonator at $h$ = 1 and 0.5 µm; ~1 s per $L_s$ change |
+| Response per quasiparticle and pulse shape versus absorption position | `em.response_map`, `em.PulseMap` | instantaneous response map, pulses for every absorption point, matched-filter amplitudes, amplitude histograms for uniform illumination | ~0.1–0.5 s after the mode solve |
 | Arbitrary planar layout with geometric inductance | `em.solve_layout(..., magnetics="first-order")` | as above, plus $L_\mathrm{geo}$, ground-plane kinetic inductance, the full $\alpha$ and the active $\alpha$ of hybrids, currents on all metal | about 1 s more at $h$ = 0.5 µm |
 
 ## The physical model
@@ -289,6 +291,66 @@ short-circuit outside the window at no inductive cost.
 For the default lumped-element resonator of `shapes.lekid` at 10 pH/sq, the geometric inductance is 9 % of the
 kinetic and lowers the frequency by 4 %.
 
+## Response to quasiparticles and pulse maps
+
+**Where a photon counts.** Quasiparticles change the sheet impedance locally. To first order, the resonance shifts by
+the inductive energy each cell carries:
+
+$$
+\frac{\delta f}{f} = -\frac12\sum_r \frac{\delta L_s}{L_s}(r)\,w(r),\qquad
+\delta\!\left(\frac1Q\right) = \sum_r \frac{\delta R_s}{\omega L_s}(r)\,w(r),
+$$
+
+with $w(r) = e_\mathrm{kin}(r)/\tilde U$ the cell's kinetic energy over the mode's total inductive energy, so that
+$\sum_r w = \alpha$ of the responding films. In the local thin-film limit $\delta L_s/L_s = S_2x_\mathrm{qp}$ and
+$\delta R_s/\omega L_s = S_1x_\mathrm{qp}$, with $x_\mathrm{qp} = n_\mathrm{qp}/2N_0\Delta_0$ and $S_1$, $S_2$ from
+[`mb_response`](mattis-bardeen.md) ([Gao et al. 2008](../references.md#gao2008thesis)). One quasiparticle in a cell
+of area $A$ and film thickness $t$ therefore shifts the resonance by
+
+$$
+\frac{d(\delta f/f)}{dN} = -\frac{S_2\,w}{4N_0\Delta_0At},\qquad
+\frac{d(\delta(1/Q))}{dN} = \frac{S_1\,w}{2N_0\Delta_0At}.
+$$
+
+Spread uniformly over the film, these sum to the standard $\delta f/f = -\tfrac12\alpha S_2x_\mathrm{qp}$ (a test).
+`em.response_map(mode, films)` returns these maps for the films listed in `films`. For a hybrid resonator, list only
+the low-gap film: its weights add up to the active kinetic-inductance fraction. A `FilmResponse` holds a film's
+thickness, $N_0$, $\Delta_0$, $S_1$ and $S_2$, and `FilmResponse.from_temperature` evaluates $S_1$ and $S_2$ for
+thermal-shaped quasiparticles.
+
+**Pulse shapes for every absorption point.** A photon of energy $E$ absorbed at $r_0$ creates $N = \eta E/\Delta_0$
+quasiparticles ($\eta\approx0.57$), which diffuse in the film (diffusion constant $D$, no flux through its edges) and
+are lost at a uniform rate $1/\tau$. With $q$ the per-cell responsivity above and $L$ the finite-volume Laplacian of the
+film,
+
+$$
+R(t;r_0) = N e^{-t/\tau}\,q^\mathsf{T}e^{-DtL}\delta_{r_0} = N e^{-t/\tau}\,\big[e^{-DtL}q\big](r_0).
+$$
+
+$L$ is symmetric, so evolving the responsivity map once (the adjoint problem) gives the pulse for every absorption
+point. `em.PulseMap` computes $e^{-sL}q$ with the shift-and-invert Lanczos method
+([van den Eshof & Hochbruck 2006](../references.md#eshof2006)):
+
+- **Basis.** One sparse factorisation of $I + \gamma L$ builds an orthonormal basis of 100–250 vectors and a small
+  tridiagonal matrix. The exponential is then evaluated in it for any $s = Dt$.
+- **Accuracy.** It is uniform over several decades of time and independent of the mesh, and is checked a posteriori
+  by enlarging the basis.
+- **Cost of the outputs.** The pulse at a point, a snapshot of all points at one time, the matched-filter amplitude
+  of every point, and the amplitude histogram for uniform illumination (`amplitude_histogram`, the prediction for a
+  device illuminated without a microlens) are then small matrix products.
+
+Building the map takes 0.1–0.3 s for a 250 µm resonator at $h$ = 1–0.5 µm.
+
+By default the diffusion domain is the part of the responding films that touches the island. A ground plane of the
+same film around a floating resonator cannot exchange quasiparticles with it, and its own response is small. The
+tests check the Krylov exponential against a dense matrix exponential, the adjoint pulse against forward diffusion
+from a point, a strip against the exact Neumann series for 1-D diffusion, and conservation: at late times the
+response tends to the island average.
+
+The model is linear. Not included yet: trapping between films of different gap, energy-dependent diffusion during
+relaxation (Kaplan et al.), density-dependent recombination near the hot spot, and the readout's own response time
+(the resonator ring-down, about $Q_r/\pi f_r$).
+
 ## Kinetic-inductance fractions
 
 Let the mode's branch currents be $I$, its inductive energy $U_L = I^\mathsf{T}(L_k + M)I$ (kinetic plus magnetic) and
@@ -367,6 +429,8 @@ does.
 | `mkidtools.em.kinetic` | `kinetic_operator` (finite-volume stiffness $K$), `terminal_inductance` (squares between two terminals) |
 | `mkidtools.em.electrostatics` | `Substrate`, `CapacitanceSolver` (FFT method of moments) |
 | `mkidtools.em.magnetostatics` | `InductanceSolver` (energy-minimising currents on all metal, partial inductances by FFT, Darwin term), `CurrentSolution` |
+| `mkidtools.em.response` | `FilmResponse`, `response_map`, `ResponseMap` (response per quasiparticle in each cell) |
+| `mkidtools.em.diffusion` | `PulseMap` (pulses, snapshots, filter amplitudes, amplitude histograms), `diffusion_laplacian`, `normal_state_diffusion` |
 | `mkidtools.em.mode` | `ModeSolver`, `ModeResult`, `solve_layout`, `infer_sheet_inductance`, `richardson` |
 | `mkidtools.em._kernels` | Cell integral of 1/r (exact near, multipole far) and the preconditioner symbol |
 | `mkidtools.em._ops` | FFT convolution and preconditioned conjugate gradients behind the backend boundary (multithreaded FFTs; a GPU backend can replace this module) |
@@ -377,4 +441,5 @@ does.
 [Pearl 1964](../references.md#pearl1964), [Ghione & Naldi 1984](../references.md#ghione1984),
 [Simons 2001](../references.md#simons2001), [Clem 2013](../references.md#clem2013),
 [Jaycox & Ketchen 1981](../references.md#jaycox1981), [Saad 2003](../references.md#saad2003),
-[Gao 2008](../references.md#gao2008thesis), [Zmuidzinas 2012](../references.md#zmuidzinas2012).
+[Gao 2008](../references.md#gao2008thesis), [Zmuidzinas 2012](../references.md#zmuidzinas2012),
+[van den Eshof & Hochbruck 2006](../references.md#eshof2006), [Kaplan 1976](../references.md#kaplan1976).
