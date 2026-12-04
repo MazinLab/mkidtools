@@ -1,6 +1,6 @@
 # Electromagnetics of planar resonators
 
-This page explains the physics and numerics behind `mkidtools.em`, a quasi-static solver for thin-film
+This page explains the physics and numerics behind `mkidtools.em` ([Tutorial 7](../tutorials/07_planar_resonator_em.ipynb) works through an example), a quasi-static solver for thin-film
 superconducting resonators, and the coplanar-waveguide (CPW) line models in `mkidtools.models.cpw`. The solver takes a
 layout (a GDSII file or polygons generated in code) and a sheet kinetic inductance for each film. Its purpose is to
 replace most electromagnetic simulations in two everyday tasks: estimating a film's surface impedance from measured
@@ -8,11 +8,13 @@ resonance frequencies, and designing resonators. Its outputs are the resonance f
 kinetic-inductance fraction of each material, and the coupling quality factor.
 
 !!! note "Status"
-    The solver is being added in stages. This release contains the CPW line models, the geometry layer (layouts,
-    materials, exact rasterisation, conductor classification, parametric test layouts) and the verified theory below.
-    The mode solver (resonance frequency, current density and α), the magnetic (geometric) inductance, response and
-    pulse maps versus photon absorption position, and the coupling quality factor follow in later releases; see the
-    [changelog](../changelog.md).
+    The solver is being added in stages. This release contains the CPW line models, the geometry layer, and the
+    kinetic-inductance mode solver: resonance frequency, current density, kinetic-inductance fraction per material,
+    and sheet inductance inferred from a measured frequency. The magnetic (geometric) inductance, response and pulse
+    maps versus photon absorption position, and the coupling quality factor follow in later releases; see the
+    [changelog](../changelog.md). Until the magnetic inductance is added, all inductance is kinetic, which is a good
+    approximation for high-kinetic-inductance films (α ≳ 0.9) and overestimates the frequency by about
+    $\tfrac12 L_\mathrm{geo}/L_k$ otherwise.
 
 ## Which model to use
 
@@ -20,7 +22,7 @@ kinetic-inductance fraction of each material, and the coupling quality factor.
 |---|---|---|---|
 | Straight CPW, perfect screening | `cpw_capacitance_per_length`, `cpw_geometric_inductance_per_length` | $C'$, $L'_\mathrm{geo}$ (finite ground planes, finite or metal-backed substrate) | microseconds |
 | Straight CPW or any set of parallel coplanar strips with kinetic inductance | `cpw_inductance_per_length`, `thin_film_line_inductance` | $L'$, its kinetic and magnetic parts, current distribution $K(x)$, for any Pearl length | ~10 ms |
-| Arbitrary planar layout | `mkidtools.em` (geometry layer now; solver in later releases) | $f_r$, $K(x,y)$, $\alpha$ per material, $Q_c$ | seconds to minutes |
+| Arbitrary planar layout, kinetic inductance only | `em.solve_layout`, `em.ModeSolver` | $f_r$, $K(x,y)$, kinetic $\alpha$ per material, $L_s$ from a measured $f_r$ | ~3 s for a 250 µm resonator at $h$ = 1 and 0.5 µm; ~1 s per $L_s$ change |
 
 ## The physical model
 
@@ -104,7 +106,12 @@ strip when some $L_s$ is zero), which resolves the edge singularity for any $\La
   edge singularities of the Meissner current.
 
 Clem's closed form for the constant term (his Eqs. 47–48, with a fitted trial current) reads 7–17 % below this solver
-for $10^{-3} < \Lambda/a < 0.2$ at $k \approx 0.45$, so it is not provided.
+for $10^{-3} < \Lambda/a < 0.2$ at $k \approx 0.45$, so it is not provided. Against an independent numerical
+calculation the solver agrees well: [Gao (2008)](../references.md#gao2008thesis), Fig. 3.9, fits $L' = L_m + gL_s$ to
+Chang's variational code for 20 nm films (centre strip : gap = 3 : 2, $L_s$ = 0–2.5 pH/sq), and this solver reproduces
+his $g$ to 1–2.5 % and his $L_m$ to 0.01 µH/m for centre widths of 0.6–6 µm (a test case). Note that the fitted
+intercept $L_m$ exceeds the perfect-conductor $L'_\mathrm{geo}$ by 6–23 %, because it absorbs field penetration; Gao's
+$\alpha = gL_s/(L_m + gL_s)$ therefore differs slightly from the energy-based $\alpha$ used here.
 
 ## Layouts, materials and grids
 
@@ -138,6 +145,74 @@ fractions of exactly 0 or 1.
 It raises an error when island cells are only partly covered: the resonator's edges do not fall on the grid lines,
 and snapping them would shift the frequency. Partly covered ground and feedline cells are snapped, and the change in
 area is reported. Cells that touch only at a corner are reported too, because no current flows through a corner.
+
+## The mode solver
+
+**Eigenproblem.** In a kinetic-inductance-dominated film the sheet current follows the potential, $j\omega L_s K =
+-\nabla\phi$. On the grid, current flows through the faces between island cells. A face crosses half of each
+neighbouring cell in series, so its inductance is $L_f = (L_{s,a}d_a/2 + L_{s,b}d_b/2)/\ell$, which also holds between
+two materials. Charge conservation at every cell, $j\omega q = -\sum I_\mathrm{out}$, and the island's capacitance,
+$q = C\phi$, then give
+
+$$
+K\phi = \omega^2 C\phi,
+$$
+
+with $K$ a weighted graph Laplacian [1/H] and $C$ the island's Maxwell capacitance matrix, applied implicitly by the
+method of moments with ground and feedline at zero potential (the island charges for a given $\phi$ are its Schur
+complement). Where the island touches ground (a resonator shorted to ground, classified by layer), the face connects
+to zero potential through the island's half cell; the ground itself is an ideal equipotential in this model.
+
+**Algorithm.** `ModeSolver.solve` uses inexact block inverse iteration with Rayleigh–Ritz:
+
+1. $Y = K^{-1}CX$, with one sparse factorisation of $K$ (COLAMD ordering, one step of iterative refinement), made
+   $C$-orthogonal to the constant potential of every floating component, which enforces a neutral island;
+2. $CY$ by preconditioned conjugate gradients on the method of moments, warm-started from the previous charges, with a
+   tolerance of $10^{-3}$ times the current eigen-residual (the CG stops on the potential residual, and inverting the
+   potential kernel amplifies it at high wavenumbers);
+3. Rayleigh–Ritz in span($Y$).
+
+It stops when the eigen-residual $\|x - \lambda K^{-1}Cx\|_K/\|x\|_K$ of every requested mode is below `tol`
+(default $10^{-7}$), so the eigenvalue is accurate to about `tol`². The $K$-norms are evaluated after removing each
+floating component's mean, because the pinned sparse solves leave large constant offsets that $K$ annihilates only to
+rounding. A typical solve takes 4–5 iterations.
+
+**Changing $L_s$ is cheap.** $C$ does not depend on the sheet inductances. `ModeResult.with_sheet_inductance` first
+seeks the new mode by Rayleigh–Ritz in the final block of the previous solve and checks its residual with the new
+$K$, without any method-of-moments solve. That is exact when a single material's $L_s$ changes (the frequency simply
+scales as $L_s^{-1/2}$ when it carries all the inductance). Otherwise a few warm-started iterations follow (about 1 s for
+a 250 µm resonator at $h$ = 0.5 µm). `infer_sheet_inductance` uses this with the Hellmann–Feynman derivative
+$\partial\ln f/\partial\ln L_{s,m} = -\alpha_m/2$ to find the $L_s$ that reproduces a measured frequency.
+
+**Outputs.** `ModeResult` holds $f_r$, the potential and charges, the current density $K(x,y)$ (per unit reference
+current $I_\mathrm{ref} = \omega Q_\mathrm{ref}$, with $Q_\mathrm{ref} = \sum|q|/2$, the electrode charge of a
+two-electrode resonator), the kinetic energy and $\alpha$ of each material, the effective squares $N_{\mathrm{sq},m}$,
+$C_\mathrm{eff} = Q_\mathrm{ref}^2/\phi^\mathsf{T}C\phi$ and $L_\mathrm{eff} = 1/\omega^2C_\mathrm{eff}$, and the charges
+induced on the feedline and the ground.
+
+**Grid convergence and Richardson extrapolation.** The charge density diverges as $1/\sqrt{\text{distance}}$ at
+conductor edges, so capacitances and frequencies converge at first order in the cell size (with a small
+$h\ln h$ admixture). `richardson` extrapolates from two grids: for the default resonator of `shapes.lekid`,
+$h$ = 1 and 0.5 µm give 7.320 GHz and $h$ = 0.5 and 0.25 µm give 7.310 GHz, while the raw values are 7.704, 7.512 and
+7.411 GHz. Re-entrant corners converge more slowly for the current (order 4/3 for a right-angle bend).
+
+**Validation.** The test suite checks:
+
+- the iterative eigensolver against a dense generalized eigensolve of the same matrices, to $10^{-9}$ (floating,
+  two-material and shorted islands);
+- the method of moments against the exact capacitance of a disk, $8\varepsilon_0\varepsilon_\mathrm{eff}a$ (0.3 % at
+  $h = a/80$);
+- the capacitance per length of a long CPW, and a quarter-wave CPW resonator's $f_0 = 1/4\ell\sqrt{L'C'}$ with
+  $L' = L_s/w$, against the conformal map (0.2 % after Richardson; the measured agreement is 0.004 %);
+- $\alpha_m$ from energies against $-2\,\partial\ln f/\partial\ln L_{s,m}$ by finite differences, to $10^{-5}$.
+
+!!! warning "Include enough ground plane"
+    The method of moments puts zero potential at infinity. Field lines from the resonator that pass the edge of a
+    truncated ground plane end at infinity instead of on the (omitted) outer ground. For a CPW with 20 µm ground strips
+    about 8 % of the centre conductor's charge has no image charge on the ground, and the capacitance lies between the
+    2-D values for 20 µm and infinite grounds; with 100 µm grounds the 2-D finite-ground value is recovered to 0.1 %.
+    Choose the window so that the ground extends several resonator-to-ground gaps beyond the resonator, and check by
+    enlarging it.
 
 ## Kinetic-inductance fractions
 
@@ -200,6 +275,8 @@ does.
 - The grid is uniform. Resonator edges must fall on grid lines; layouts drawn off-lattice need a finer grid or
   snapping, with the frequency shift that snapping implies.
 - Fields are quasi-static to Darwin order: radiation and box modes are not modelled.
+- Not yet included: magnetic (geometric) inductance and ground-plane kinetic inductance; finite substrate thickness
+  and the sample box (the substrate is semi-infinite); film thickness in the capacitance (sidewall fringing).
 
 ## In the code
 
@@ -209,6 +286,10 @@ does.
 | `mkidtools.em.layout` | `Layout` (GDSII input/output), `Material`, `MaterialMap` |
 | `mkidtools.em.grid` | `Grid`, `detect_lattice`, `coverage`, `rasterize`, `classify` and `Regions` |
 | `mkidtools.em.shapes` | Parametric layouts: strip, plate, washer, CPW line, quarter-wave CPW resonator, lumped-element resonator (single-material or hybrid) |
+| `mkidtools.em.kinetic` | `kinetic_operator` (finite-volume stiffness $K$), `terminal_inductance` (squares between two terminals) |
+| `mkidtools.em.electrostatics` | `Substrate`, `CapacitanceSolver` (FFT method of moments) |
+| `mkidtools.em.mode` | `ModeSolver`, `ModeResult`, `solve_layout`, `infer_sheet_inductance`, `richardson` |
+| `mkidtools.em._kernels` | Cell integral of 1/r (exact near, multipole far) and the preconditioner symbol |
 | `mkidtools.em._ops` | FFT convolution and preconditioned conjugate gradients behind the backend boundary (multithreaded FFTs; a GPU backend can replace this module) |
 | `docs/derivations/em_d1..d3` | Computer-algebra checks of the coupling quality factor, the charging-current magnetic energy and the kinetic-inductance fractions |
 
@@ -217,4 +298,4 @@ does.
 [Pearl 1964](../references.md#pearl1964), [Ghione & Naldi 1984](../references.md#ghione1984),
 [Simons 2001](../references.md#simons2001), [Clem 2013](../references.md#clem2013),
 [Jaycox & Ketchen 1981](../references.md#jaycox1981), [Saad 2003](../references.md#saad2003),
-[Zmuidzinas 2012](../references.md#zmuidzinas2012).
+[Gao 2008](../references.md#gao2008thesis), [Zmuidzinas 2012](../references.md#zmuidzinas2012).

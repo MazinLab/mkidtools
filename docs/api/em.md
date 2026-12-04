@@ -1,7 +1,8 @@
 # Electromagnetic solver (`mkidtools.em`)
 
 A quasi-static solver for planar thin-film resonators: layouts and materials, exact rasterisation on a uniform grid,
-conductor classification, and parametric test layouts. The physics and numerics are explained in the
+conductor classification, parametric test layouts, and the kinetic-inductance mode solver (resonance frequency,
+current density, kinetic-inductance fractions). The physics and numerics are explained in the
 [background page](../background/em-solver.md). GDSII input and output need the optional `gdstk` package
 (`pip install "mkidtools[em]"`).
 
@@ -20,6 +21,24 @@ conductor classification, and parametric test layouts. The physics and numerics 
 ## Parametric layouts
 
 ::: mkidtools.em.shapes
+    options:
+      heading_level: 3
+
+## Mode solver
+
+::: mkidtools.em.mode
+    options:
+      heading_level: 3
+
+## Kinetic-inductance operator
+
+::: mkidtools.em.kinetic
+    options:
+      heading_level: 3
+
+## Capacitance (method of moments)
+
+::: mkidtools.em.electrostatics
     options:
       heading_level: 3
 

@@ -105,11 +105,10 @@ class Convolution2D:
             raise ValueError("grid shape must be positive")
         self.shape = (ny, nx)
         self.periodic = (bool(periodic[0]), bool(periodic[1]))
-        self.padded_shape = tuple(
-            n if per else _fft.next_fast_len(2 * n - 1, real=True)
-            for n, per in zip(self.shape, self.periodic, strict=True)
-        )
+        self.padded_shape = self.padded_shape_for(self.shape, self.periodic)
         self.workers = fft_workers() if workers is None else int(workers)
+        if kernel is None:            # spectrum supplied by from_spectrum
+            return
         if callable(kernel):
             dj = signed_offsets(self.padded_shape[0])[:, None]
             di = signed_offsets(self.padded_shape[1])[None, :]
@@ -126,6 +125,42 @@ class Convolution2D:
         if np.max(np.abs(spec.imag)) <= 1e-12 * scale:
             spec = np.ascontiguousarray(spec.real)
         self.spectrum = spec
+
+    @classmethod
+    def from_spectrum(
+        cls,
+        spectrum: NDArray,
+        shape: tuple[int, int],
+        *,
+        periodic: tuple[bool, bool] = (False, False),
+        workers: int | None = None,
+    ) -> Convolution2D:
+        """Build from a precomputed ``rfft2`` spectrum of the kernel on the padded grid.
+
+        Parameters
+        ----------
+        spectrum : ndarray
+            Real or complex array of shape ``(Py, Px // 2 + 1)``, where ``(Py, Px)`` is the padded
+            shape this class would choose for ``shape`` and ``periodic``.
+        shape, periodic, workers
+            As for the constructor.
+        """
+        obj = cls(None, shape, periodic=periodic, workers=workers)  # type: ignore[arg-type]
+        expected = (obj.padded_shape[0], obj.padded_shape[1] // 2 + 1)
+        if spectrum.shape != expected:
+            raise ValueError(f"spectrum must have shape {expected}, got {spectrum.shape}")
+        obj.spectrum = spectrum
+        return obj
+
+    @staticmethod
+    def padded_shape_for(
+        shape: tuple[int, int], periodic: tuple[bool, bool] = (False, False)
+    ) -> tuple[int, int]:
+        """The padded FFT shape used for a grid of ``shape``."""
+        return tuple(
+            int(n) if per else _fft.next_fast_len(2 * int(n) - 1, real=True)
+            for n, per in zip(shape, periodic, strict=True)
+        )
 
     def __call__(self, x: NDArray) -> NDArray:
         """Convolve ``x`` (shape ``(..., ny, nx)``) with the kernel; returns the same shape."""
