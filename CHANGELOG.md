@@ -35,7 +35,14 @@ unchanged, so code written for the internal package needs only the import name c
   the charge induced on the feedline. Changing a sheet inductance re-solves by Rayleigh–Ritz without new
   electrostatics; `infer_sheet_inductance` finds the L_s that matches a measured f_r; `richardson` extrapolates
   in the cell size. About 3 s for a 250 µm resonator at h = 1 and 0.5 µm on an 8-core laptop
-  (`tools/bench_em.py`). Magnetic inductance, response maps and Q_c follow.
+  (`tools/bench_em.py`).
+- Magnetic (geometric) inductance (`magnetics="first-order"` or `"self-consistent"`, `em.InductanceSolver`): for
+  the mode's charges, the energy-minimising current on all metal (island, ground, feedline) by a stream-function
+  solve with FFT partial inductances, so the ground plane's kinetic inductance and screening are included; zero
+  fluxoid around holes; the Darwin (charging-current) energy with γ = (1 + ε_r²)/(1 + ε_r)². Gives the full α per
+  material (the active α of hybrids), L_geo and currents on all metal. Checked against the 1-D thin-film CPW
+  (quarter-wave resonator to 0.13–0.3 %) and the zero-thickness strip formula (0.09 %). About 1 s extra at
+  h = 0.5 µm for a 250 µm resonator. Response maps and Q_c follow.
 
 ### Changes relative to the internal predecessor
 

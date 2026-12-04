@@ -190,3 +190,80 @@ def test_richardson():
         richardson([2.0, 1.0], [1.0, 2.0], order=None)
     with pytest.raises(ValueError):
         richardson([4.0, 2.0, 1.0], [1.0, 2.0, 1.5], order=None)
+
+
+# -- magnetics ---------------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_quarter_wave_cpw_with_magnetics_matches_thin_film_line():
+    """With magnetics, L′ is the full thin-film value: kinetic (centre and ground) plus the screened
+    geometric inductance, from the 1-D Pearl-film solver."""
+    w, s, gw, Ls = 10 * UM, 6 * UM, 100 * UM, 10e-12
+    Cp = cpw.cpw_capacitance_per_length(w, s, SUB.eps_r, ground_width=gw)
+    Lp = cpw.cpw_inductance_per_length(w, s, Ls, ground_width=gw).total
+    mm = MaterialMap.uniform(Material(Ls), ["resonator", "ground"])
+    ratios = []
+    for h in (2 * UM, 1 * UM):
+        f = []
+        for length in (300 * UM, 450 * UM):
+            q = shapes.quarter_wave_cpw(length, w, s, gw)
+            g = em.detect_lattice(q).max_spacing_grid(q.bbox(), h)
+            reg = em.classify(em.rasterize(q, g, mm), island_layers=["resonator"])
+            m = ModeSolver(reg, SUB, magnetics="first-order").solve(1)[0]
+            assert m.f_r < m.f_r_kinetic
+            f.append(m.f_r)
+        ratios.append((1 / f[1] - 1 / f[0]) / (4 * 150 * UM) / np.sqrt(Lp * Cp))
+    assert richardson([2 * UM, 1 * UM], ratios).value == pytest.approx(1.0, abs=4e-3)
+
+
+@pytest.mark.unit
+def test_magnetics_energy_bookkeeping_and_hellmann_feynman():
+    lay, mm = _lekid()
+    m = solve_layout(lay, mm, SUB, 2 * UM, magnetics="first-order")[0]
+    assert 0.8 < m.alpha["Hf"] < 0.99
+    assert sum(m.alpha.values()) + m.magnetic_fraction == pytest.approx(1.0, rel=1e-12)
+    assert m.L_geo == pytest.approx(m.magnetic_fraction * m.L_eff, rel=1e-12)
+    assert m.f_r == pytest.approx(1 / (2 * np.pi * np.sqrt(m.L_eff * m.C_eff)), rel=1e-12)
+    assert m.f_r < m.f_r_kinetic
+    # single material, charges fixed: d ln f / d ln L_s = -α/2 exactly (envelope theorem)
+    eps = 1e-3
+    fp = m.with_sheet_inductance({"Hf": 10e-12 * (1 + eps)}).f_r
+    fm = m.with_sheet_inductance({"Hf": 10e-12 * (1 - eps)}).f_r
+    alpha_fd = -2 * np.log(fp / fm) / np.log((1 + eps) / (1 - eps))
+    assert alpha_fd == pytest.approx(m.alpha["Hf"], rel=1e-5)
+    # the current map now covers the ground too
+    Kmag = m.current_magnitude()
+    assert np.all(np.isfinite(Kmag[m.regions.ground]))
+    e = m.kinetic_energy_density()
+    assert np.nansum(e) * m.regions.grid.cell_area == pytest.approx(1.0)
+    # a very kinetic film: almost no geometric share
+    big = m.with_sheet_inductance({"Hf": 10e-9})
+    assert big.magnetic_fraction < 1e-3
+
+
+@pytest.mark.unit
+def test_hybrid_self_consistent_alpha_and_variational_bound():
+    lay, mm = _lekid(hybrid=True)
+    first = solve_layout(lay, mm, SUB, 2 * UM, magnetics="first-order")[0]
+    sc = solve_layout(lay, mm, SUB, 2 * UM, magnetics="self-consistent")[0]
+    # a floating island: the self-consistent frequency is (slightly) below the first-order bound
+    assert sc.f_r <= first.f_r * (1 + 1e-9)
+    assert sc.f_r == pytest.approx(first.f_r, rel=1e-4)
+    eps = 1e-3
+    fp = sc.with_sheet_inductance({"HfTa": 18e-12 * (1 + eps)}).f_r
+    fm = sc.with_sheet_inductance({"HfTa": 18e-12 * (1 - eps)}).f_r
+    alpha_fd = -2 * np.log(fp / fm) / np.log((1 + eps) / (1 - eps))
+    assert alpha_fd == pytest.approx(sc.alpha["HfTa"], rel=2e-4)
+    assert sc.alpha["NbN"] > 0                  # NbN island and ground carry kinetic energy
+    Ls, tuned = infer_sheet_inductance(first, 0.95 * first.f_r, "HfTa")
+    assert tuned.f_r == pytest.approx(0.95 * first.f_r, rel=1e-9)
+
+
+@pytest.mark.unit
+def test_bad_magnetics_option():
+    reg = _dumbbell()
+    with pytest.raises(ValueError, match="magnetics"):
+        ModeSolver(reg, SUB, magnetics="full")
+    with pytest.raises(ValueError, match="magnetics"):
+        ModeSolver(reg, SUB).solve(1, magnetics="yes")

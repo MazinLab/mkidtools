@@ -8,7 +8,8 @@ Cases, on the default lumped-element resonator of ``em.shapes.lekid`` (a ~234 µ
 
 1. kinetic-inductance mode at h = 1 µm and 0.5 µm, plus Richardson extrapolation (target ≤ 10 s);
 2. the same at h = 0.25 µm (target ≤ 30 s, with ``--fine``);
-3. points of an L_s sweep after the first solve, on the hybrid variant (target ≤ 1 s each).
+3. points of an L_s sweep after the first solve, on the hybrid variant (target ≤ 1 s each);
+4. the magnetic inductance on top of a kinetic-only solve at h = 0.5 µm.
 """
 
 from __future__ import annotations
@@ -57,6 +58,15 @@ def main() -> None:
     ext = em.richardson(hs[:2], fs[:2])
     rows.append(("single, h = 1 + 0.5 µm + Richardson", t_pair,
                  f"f = {ext.value / 1e9:.4f} GHz (target ≤ 10 s)"))
+
+    solver = em.ModeSolver(_regions(lay, mm, 0.5e-6), sub)
+    solver.solve(1)
+    for mag in ("first-order", "self-consistent"):
+        t0 = time.perf_counter()
+        m = solver.solve(1, magnetics=mag)[0]
+        rows.append((f"single, h = 0.5 µm, magnetics {mag}", time.perf_counter() - t0,
+                     f"f = {m.f_r / 1e9:.4f} GHz, α = {m.alpha['Hf']:.4f} "
+                     "(re-solve; kinetic-only modes cached)"))
 
     hyb = em.shapes.lekid(inductor_layer="ind", overlap=2e-6)
     mmh = em.MaterialMap(
