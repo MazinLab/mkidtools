@@ -542,3 +542,9 @@ All four packages are by Nicholas Zobrist.
   Alg. 9.1. [doi:10.1137/1.9780898718003](https://doi.org/10.1137/1.9780898718003)
 
     Used in: `em._ops` (preconditioned conjugate gradients).
+
+- <a id="eshof2006"></a>J. van den Eshof and M. Hochbruck, "Preconditioning Lanczos approximations to the matrix
+  exponential," *SIAM J. Sci. Comput.* **27**, 1438–1457 (2006).
+  [doi:10.1137/040605461](https://doi.org/10.1137/040605461)
+
+    Used in: `em.diffusion` (shift-and-invert Lanczos for the diffusion propagator).

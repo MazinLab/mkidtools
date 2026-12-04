@@ -36,6 +36,18 @@ kinetic-inductance fractions, with or without the magnetic inductance). The phys
     options:
       heading_level: 3
 
+## Response to quasiparticles
+
+::: mkidtools.em.response
+    options:
+      heading_level: 3
+
+## Diffusion and pulse maps
+
+::: mkidtools.em.diffusion
+    options:
+      heading_level: 3
+
 ## Kinetic-inductance operator
 
 ::: mkidtools.em.kinetic

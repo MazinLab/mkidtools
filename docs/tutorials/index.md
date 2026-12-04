@@ -4,7 +4,7 @@ The tutorials are Jupyter notebooks. Each one teaches one MKID measurement workf
 explains the physics first, then runs the analysis with `mkidtools`, and after every plot it says what to look at
 and what it means. Each notebook ends with a short "Try it yourself" list of exercises and a list of references.
 
-## The seven tutorials
+## The eight tutorials
 
 | # | Notebook | What it covers |
 |---|---|---|
@@ -15,6 +15,7 @@ and what it means. Each notebook ends with a short "Try it yourself" list of exe
 | 5 | [Analog pulses to energy resolution](05_analog_pulses_energy_resolution.ipynb) | Analog (IQ-mixer) readout: from a resonator sweep, noise and photon pulses to an optimal filter, pulse-height histograms and the energy resolution. |
 | 6 | [Proximity-effect bilayers](06_proximity_bilayer.ipynb) | A superconductor in contact with a normal metal or a lower-$T_\mathrm{c}$ superconductor, solved with the Usadel equation: the bilayer $T_\mathrm{c}$ versus thickness, the gap through the film, the minigap in the density of states, the role of the interface resistance, and the sheet kinetic inductance. |
 | 7 | [Planar resonators from a layout](07_planar_resonator_em.ipynb) | The quasi-static electromagnetic solver `mkidtools.em`: from a layout (GDSII or generated) to a grid, then the resonance frequency, the current density and the kinetic-inductance fraction of each material; grid extrapolation, inferring a film's sheet inductance from a measured frequency, the active fraction of a hybrid resonator, and the geometric inductance with the currents in the ground plane. |
+| 8 | [Photon response versus absorption position](08_photon_response_position.ipynb) | The response of a resonator to a quasiparticle at each point of its layout, pulse shapes for every absorption point from one adjoint diffusion solve, matched-filter amplitudes and the pulse-height distribution for uniform illumination (devices read out without a microlens). |
 
 ## Suggested order
 
@@ -36,6 +37,8 @@ After that:
 - **7** also stands apart: it computes resonator properties from a layout, for designing resonators and for reading
   a film's sheet inductance off a measured frequency. It needs no other tutorial; Tutorial 3 explains what the
   kinetic-inductance fraction does to the temperature response.
+- **8** follows Tutorial 7, and is for analysing photon data from devices without a microlens; Tutorial 5 explains
+  the pulse processing whose amplitudes it predicts.
 
 ## What you need to know
 
