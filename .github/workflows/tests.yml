@@ -34,7 +34,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev,em]"
       # Diagnostic tests make plots for people to look at; realdata tests need the tutorial
       # datasets, which are not in the repository.
       - run: pytest -m "not diagnostic and not realdata" -rs --cov=mkidtools --cov-report=term
@@ -47,5 +47,5 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev,em]"
       - run: pytest --nbmake --nbmake-timeout=1800 docs/tutorials/

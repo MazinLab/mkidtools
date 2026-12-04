@@ -1,0 +1,371 @@
+"""Parametric layouts: test structures, design starting points and validation cases.
+
+Every generator returns a :class:`~mkidtools.em.layout.Layout` in metres, built from rectangles
+that do not overlap within a layer. Each layout carries marker points (``"island"`` on the
+resonator, ``"feedline"`` on the feedline centre conductor where there is one) to pass to
+:func:`~mkidtools.em.grid.classify`. If all parameters are multiples of a common lattice spacing,
+so are all vertices, and :func:`~mkidtools.em.grid.detect_lattice` recovers it.
+
+Generators
+----------
+- :func:`strip`, :func:`square_plate`, :func:`washer`: elementary conductors with known
+  capacitance, kinetic squares or inductance.
+- :func:`cpw_line`: a straight coplanar waveguide.
+- :func:`quarter_wave_cpw`: a straight quarter-wave CPW resonator, shorted at one end.
+- :func:`lekid`: a lumped-element resonator (meander inductor plus interdigitated capacitor)
+  capacitively coupled to a CPW feedline, with an option for a separate inductor layer (hybrid
+  resonators).
+"""
+
+from __future__ import annotations
+
+import numpy as np
+from numpy.typing import NDArray
+
+from mkidtools.em.layout import Layout
+
+__all__ = [
+    "cpw_line",
+    "lekid",
+    "quarter_wave_cpw",
+    "rectangle",
+    "square_plate",
+    "strip",
+    "washer",
+]
+
+
+def rectangle(x0: float, y0: float, x1: float, y1: float) -> NDArray[np.float64]:
+    """Counter-clockwise vertices of the rectangle with corners ``(x0, y0)``, ``(x1, y1)`` [m]."""
+    xa, xb = sorted((float(x0), float(x1)))
+    ya, yb = sorted((float(y0), float(y1)))
+    if xb <= xa or yb <= ya:
+        raise ValueError("rectangle has zero width or height")
+    return np.array([[xa, ya], [xb, ya], [xb, yb], [xa, yb]])
+
+
+def _positive(**kwargs: float) -> None:
+    for k, v in kwargs.items():
+        if not v > 0:
+            raise ValueError(f"{k} must be positive, got {v}")
+
+
+def strip(length: float, width: float, *, layer: str = "metal") -> Layout:
+    """A straight strip along x, centred on the origin.
+
+    Parameters
+    ----------
+    length, width : float
+        Dimensions [m]. Its kinetic inductance is ``L_s·length/width`` for current along x.
+    layer : str, optional
+        Layer name.
+    """
+    _positive(length=length, width=width)
+    return Layout(
+        {layer: [rectangle(-length / 2, -width / 2, length / 2, width / 2)]},
+        markers={"island": (0.0, 0.0)},
+    )
+
+
+def square_plate(side: float, *, layer: str = "metal") -> Layout:
+    """A square plate of side ``side`` [m], centred on the origin.
+
+    An isolated zero-thickness square plate is a standard benchmark for capacitance solvers.
+    """
+    _positive(side=side)
+    return Layout(
+        {layer: [rectangle(-side / 2, -side / 2, side / 2, side / 2)]},
+        markers={"island": (0.0, 0.0)},
+    )
+
+
+def washer(inner: float, outer: float, *, slit: float = 0.0, layer: str = "metal") -> Layout:
+    """A square washer (square ring) centred on the origin, optionally with a slit.
+
+    Parameters
+    ----------
+    inner, outer : float
+        Side of the hole and outer side [m].
+    slit : float, optional
+        Width of a slit cut through the ring on the +x side [m]; zero for a closed ring.
+    layer : str, optional
+        Layer name.
+
+    Notes
+    -----
+    A closed thin-film washer with a hole of side ``a`` much larger than the Pearl length has
+    hole inductance ≈ 1.25 μ₀a (Jaycox & Ketchen 1981).
+    """
+    _positive(inner=inner, outer=outer)
+    if outer <= inner:
+        raise ValueError("outer must exceed inner")
+    if slit < 0 or slit >= inner:
+        raise ValueError("slit must be in [0, inner)")
+    o, i = outer / 2, inner / 2
+    rects = [
+        rectangle(-o, -o, o, -i),
+        rectangle(-o, i, o, o),
+        rectangle(-o, -i, -i, i),
+    ]
+    if slit > 0:
+        rects += [rectangle(i, -i, o, -slit / 2), rectangle(i, slit / 2, o, i)]
+    else:
+        rects.append(rectangle(i, -i, o, i))
+    return Layout({layer: rects}, markers={"island": (0.0, -0.5 * (o + i))})
+
+
+def cpw_line(
+    length: float,
+    center_width: float,
+    gap: float,
+    ground_width: float,
+    *,
+    layer: str = "metal",
+) -> Layout:
+    """A straight coplanar waveguide along x, centred on the origin.
+
+    Parameters
+    ----------
+    length : float
+        Length [m].
+    center_width, gap, ground_width : float
+        Centre-strip width, slot width and width of each ground strip [m].
+    layer : str, optional
+        Layer name.
+
+    Returns
+    -------
+    Layout
+        Markers ``"island"`` and ``"feedline"`` both on the centre strip.
+    """
+    _positive(length=length, center_width=center_width, gap=gap, ground_width=ground_width)
+    L, a = length / 2, center_width / 2
+    b = a + gap
+    c = b + ground_width
+    return Layout(
+        {layer: [rectangle(-L, -a, L, a), rectangle(-L, b, L, c), rectangle(-L, -c, L, -b)]},
+        markers={"island": (0.0, 0.0), "feedline": (0.0, 0.0)},
+    )
+
+
+def quarter_wave_cpw(
+    length: float,
+    center_width: float,
+    gap: float,
+    ground_width: float,
+    *,
+    end_gap: float | None = None,
+    end_ground: float | None = None,
+    resonator_layer: str = "resonator",
+    ground_layer: str = "ground",
+) -> Layout:
+    """A straight quarter-wave CPW resonator: shorted to ground at x = 0, open at x = length.
+
+    Parameters
+    ----------
+    length : float
+        Length of the centre strip [m].
+    center_width, gap, ground_width : float
+        Centre-strip width, slot width and side-ground width [m].
+    end_gap : float, optional
+        Gap between the open end and the ground [m]; default ``gap``.
+    end_ground : float, optional
+        Length of the ground bars closing the two ends [m]; default ``ground_width``.
+    resonator_layer, ground_layer : str, optional
+        Layer names. The centre strip is on its own layer because it touches the ground at the
+        short; classify it with ``island_layers=[resonator_layer]``.
+
+    Returns
+    -------
+    Layout
+        Marker ``"island"`` at the middle of the centre strip.
+
+    Notes
+    -----
+    The fundamental is near ``1/(4ℓ√(L′C′))``. The open end adds a small fringing capacitance and
+    the short a small inductance; the difference between two lengths cancels both.
+    """
+    _positive(length=length, center_width=center_width, gap=gap, ground_width=ground_width)
+    e = gap if end_gap is None else end_gap
+    ge = ground_width if end_ground is None else end_ground
+    _positive(end_gap=e, end_ground=ge)
+    a = center_width / 2
+    b = a + gap
+    c = b + ground_width
+    x_end = length + e
+    ground = [
+        rectangle(-ge, b, x_end + ge, c),
+        rectangle(-ge, -c, x_end + ge, -b),
+        rectangle(-ge, -b, 0.0, b),
+        rectangle(x_end, -b, x_end + ge, b),
+    ]
+    return Layout(
+        {resonator_layer: [rectangle(0.0, -a, length, a)], ground_layer: ground},
+        markers={"island": (length / 2, 0.0)},
+    )
+
+
+def lekid(
+    *,
+    n_legs: int = 9,
+    line_width: float = 2e-6,
+    line_gap: float = 2e-6,
+    n_fingers: int = 16,
+    finger_length: float = 100e-6,
+    finger_width: float = 2e-6,
+    finger_gap: float = 2e-6,
+    bus_width: float = 6e-6,
+    separation: float = 4e-6,
+    coupler_length: float = 60e-6,
+    coupler_width: float = 4e-6,
+    coupler_gap: float = 4e-6,
+    margin: float = 20e-6,
+    feedline_width: float = 10e-6,
+    feedline_gap: float = 6e-6,
+    ground_width: float = 40e-6,
+    layer: str = "metal",
+    inductor_layer: str | None = None,
+    overlap: float = 0.0,
+) -> Layout:
+    """A lumped-element resonator capacitively coupled to a CPW feedline.
+
+    The resonator sits in a cutout of the ground plane, below a CPW feedline that runs along x
+    across the whole window. From bottom to top:
+
+    - a meander inductor of ``n_legs`` horizontal legs between the two capacitor buses, the bottom
+      leg connected to the left bus and the top leg to the right bus;
+    - an interdigitated capacitor with ``n_fingers`` horizontal fingers, alternately from the left
+      and the right bus;
+    - a coupling bar on top of the left bus, facing the feedline centre strip across
+      ``coupler_gap``. Over the width of the cutout the ground strip below the feedline is
+      absent, so the bar couples directly to the centre strip.
+
+    Parameters
+    ----------
+    n_legs : int
+        Number of inductor legs (odd, so that the two ends are on opposite sides).
+    line_width, line_gap : float
+        Inductor line width and the gap between legs (also the gap to the buses) [m].
+    n_fingers : int
+        Number of capacitor fingers.
+    finger_length, finger_width, finger_gap : float
+        Finger dimensions; ``finger_gap`` is also the gap at the finger tips [m].
+    bus_width : float
+        Width of the two vertical capacitor buses [m].
+    separation : float
+        Gap between the top inductor leg and the lowest finger [m].
+    coupler_length, coupler_width, coupler_gap : float
+        Coupling bar length (at most the capacitor width), width, and gap to the feedline centre
+        strip [m].
+    margin : float
+        Gap between the resonator and the ground plane on the sides and bottom [m].
+    feedline_width, feedline_gap : float
+        Feedline centre-strip width and slot width [m].
+    ground_width : float
+        Width of the ground plane around the cutout and above the feedline [m].
+    layer : str
+        Layer of the capacitor, buses, inductor connectors and ground.
+    inductor_layer : str, optional
+        If given (and different from ``layer``), the inductor legs are drawn on this layer: a
+        hybrid resonator with a separate inductor material.
+    overlap : float
+        Hybrid only: the ``layer`` metal at each leg end (connectors and bus taps) also covers the
+        last ``overlap`` metres of the leg, modelling contact pads [m].
+
+    Returns
+    -------
+    Layout
+        Markers ``"island"`` (middle of the bottom inductor leg) and ``"feedline"``.
+    """
+    if n_legs < 1 or n_legs % 2 == 0:
+        raise ValueError("n_legs must be a positive odd number")
+    if n_fingers < 2:
+        raise ValueError("n_fingers must be at least 2")
+    _positive(
+        line_width=line_width, line_gap=line_gap, finger_length=finger_length,
+        finger_width=finger_width, finger_gap=finger_gap, bus_width=bus_width,
+        separation=separation, coupler_length=coupler_length, coupler_width=coupler_width,
+        coupler_gap=coupler_gap, margin=margin, feedline_width=feedline_width,
+        feedline_gap=feedline_gap, ground_width=ground_width,
+    )
+    hybrid = inductor_layer is not None and inductor_layer != layer
+    if overlap < 0 or (overlap > 0 and not hybrid):
+        raise ValueError("overlap needs a separate inductor_layer and must be non-negative")
+    lw, lg = line_width, line_gap
+    x1 = margin + bus_width                      # inner edge of the left bus
+    w_in = finger_length + finger_gap            # space between the buses
+    x2 = x1 + w_in                               # inner edge of the right bus
+    w_cap = 2 * bus_width + w_in
+    if w_in < 2 * (lg + lw) + lw:
+        raise ValueError("the capacitor is too narrow for the inductor meander")
+    if coupler_length > w_cap:
+        raise ValueError("coupler_length exceeds the capacitor width")
+    if overlap >= w_in - 2 * lg - 2 * lw:
+        raise ValueError("overlap is too large for the leg length")
+
+    metal: list[NDArray] = []
+    legs: list[NDArray] = []
+    pitch = lw + lg
+    y_leg = [margin + k * pitch for k in range(n_legs)]
+    xa, xb = x1 + lg, x2 - lg                    # leg extent
+    for k, y in enumerate(y_leg):
+        legs.append(rectangle(xa, y, xb, y + lw))
+        if k < n_legs - 1:                       # connector to the next leg
+            xc = xb - lw if k % 2 == 0 else xa
+            metal.append(rectangle(xc, y + lw, xc + lw, y_leg[k + 1]))
+    # taps from the first leg to the left bus and from the last leg to the right bus
+    metal.append(rectangle(x1, y_leg[0], xa, y_leg[0] + lw))
+    metal.append(rectangle(xb, y_leg[-1], x2, y_leg[-1] + lw))
+    if hybrid and overlap > 0:
+        # every leg is traversed end to end, so both of its ends join `layer` metal
+        for y in y_leg:
+            metal.append(rectangle(xa, y, xa + overlap, y + lw))
+            metal.append(rectangle(xb - overlap, y, xb, y + lw))
+    y_top_leg = y_leg[-1] + lw
+
+    # capacitor
+    y_f0 = y_top_leg + separation
+    fpitch = finger_width + finger_gap
+    y_cap_top = y_f0 + n_fingers * fpitch - finger_gap
+    for k in range(n_fingers):
+        y = y_f0 + k * fpitch
+        if k % 2 == 0:
+            metal.append(rectangle(x1, y, x2 - finger_gap, y + finger_width))
+        else:
+            metal.append(rectangle(x1 + finger_gap, y, x2, y + finger_width))
+    y_bus0 = y_leg[0]
+    y_bar0 = y_cap_top + finger_gap
+    y_bar1 = y_bar0 + coupler_width
+    metal.append(rectangle(margin, y_bus0, x1, y_bar0))          # left bus, up to the bar
+    metal.append(rectangle(x2, y_bus0, x2 + bus_width, y_cap_top))  # right bus
+    metal.append(rectangle(margin, y_bar0, margin + coupler_length, y_bar1))  # coupling bar
+
+    # cutout, feedline and ground
+    w_cut = w_cap + 2 * margin
+    y_fl_lo = y_bar1 + coupler_gap               # lower edge of the feedline centre strip
+    y_fl_hi = y_fl_lo + feedline_width
+    y_slot_lo = y_fl_lo - feedline_gap           # lower edge of the lower slot (outside cutout)
+    if y_slot_lo <= 0:
+        raise ValueError("feedline_gap is too large for this resonator height")
+    xl, xr = -ground_width, w_cut + ground_width
+    ground = [
+        rectangle(xl, -ground_width, xr, 0.0),
+        rectangle(xl, 0.0, 0.0, y_slot_lo),
+        rectangle(w_cut, 0.0, xr, y_slot_lo),
+        rectangle(xl, y_fl_hi + feedline_gap, xr, y_fl_hi + feedline_gap + ground_width),
+    ]
+    metal += ground
+    metal.append(rectangle(xl, y_fl_lo, xr, y_fl_hi))            # feedline centre strip
+
+    layers = {layer: metal}
+    if hybrid:
+        layers[inductor_layer] = legs
+    else:
+        layers[layer] = metal + legs
+    return Layout(
+        layers,
+        markers={
+            "island": (0.5 * (xa + xb), y_leg[0] + 0.5 * lw),
+            "feedline": (0.5 * xl, 0.5 * (y_fl_lo + y_fl_hi)),
+        },
+    )

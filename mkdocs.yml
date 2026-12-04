@@ -104,6 +104,7 @@ nav:
       - Readout heating: background/readout-heating.md
       - IQ inversion: background/iq-inversion.md
       - Proximity effect (Usadel): background/proximity-effect.md
+      - Planar-resonator electromagnetics: background/em-solver.md
       - Relation to mkidcalculator: background/relation-to-mkidcalculator.md
       - Package design: background/design.md
       - Glossary: background/glossary.md
@@ -118,6 +119,7 @@ nav:
       - Loading data (io): api/io.md
       - Fitting: api/fitting.md
       - Physics models: api/models.md
+      - Electromagnetic solver: api/em.md
       - Pulse processing: api/pulses.md
       - Finding resonators: api/resonator_id.md
       - Simulated data: api/simulate.md

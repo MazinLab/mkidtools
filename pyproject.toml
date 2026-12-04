@@ -27,6 +27,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# GDSII input/output for the electromagnetic solver (mkidtools.em)
+em = ["gdstk>=1.0"]
 dev = [
     "pytest>=7.4",
     "pytest-cov>=4.0",
