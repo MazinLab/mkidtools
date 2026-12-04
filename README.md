@@ -3,8 +3,10 @@
 `mkidtools` is a Python package for analysing measurements of microwave kinetic inductance detectors (MKIDs). It
 fits resonator transmission ($S_{21}$) sweeps from vector network analysers and IQ-mixer readouts, turns temperature
 and power sweeps into physical parameters (the superconducting gap, the kinetic inductance fraction, two-level-system
-loss, readout heating), and processes photon pulses into optimal filters and energy resolution. Every analysis can be
-tried first on synthetic data with known parameters from `mkidtools.simulate`.
+loss, readout heating), and processes photon pulses into optimal filters and energy resolution. It also models
+resonators from their layout: a fast quasi-static electromagnetic solver gives the resonance frequency, current
+density, kinetic inductance fraction, coupling quality factor and the response to photons absorbed anywhere on the
+resonator. Every analysis can be tried first on synthetic data with known parameters from `mkidtools.simulate`.
 
 ## Features
 
@@ -21,6 +23,16 @@ tried first on synthetic data with known parameters from `mkidtools.simulate`.
   sweeps.
 - **Superconductivity models**: BCS gap, Mattis–Bardeen conductivity, and Usadel solvers for proximity-effect
   multilayers.
+- **Planar resonator electromagnetics** (`mkidtools.em`): from a GDSII layout (or a parametric one) and each film's
+  sheet inductance, in seconds rather than a full-wave simulation:
+  - the resonance frequency, the current density on all metal, and the kinetic inductance fraction of each material
+    (the active fraction of hybrid resonators), including the geometric inductance;
+  - the sheet inductance that matches a measured frequency;
+  - the coupling quality factor $Q_c$ with its capacitive and inductive parts;
+  - the response to a quasiparticle at each point, pulse shapes for every absorption point and pulse-height
+    distributions for devices without a microlens, including quasiparticle trapping in hybrid resonators.
+
+  Coplanar-waveguide line parameters are in `mkidtools.models.cpw`.
 - **Loaders** for Keysight VNA CSV files, NPZ sweep files and the mkidcalculator / analogreadout file format.
 
 ## Installation
@@ -41,6 +53,7 @@ or install into an existing environment with pip, in editable mode:
 pip install -e .            # the package and its dependencies
 pip install -e ".[dev]"     # plus pytest, ruff, nbmake, ipykernel
 pip install -e ".[docs]"    # plus MkDocs, to build the documentation
+pip install -e ".[em]"      # plus gdstk, to read and write GDSII layouts
 ```
 
 See [Installation](docs/getting-started/installation.md) for Jupyter setup, platform notes and upgrading.
@@ -80,6 +93,19 @@ Delta0 = result.bcs_ratio * k_B * T_c  # gap [J]
 print(f"Delta_0 = {Delta0 / e * 1e6:.1f} ueV, alpha = {result.alpha:.3f}")
 ```
 
+Model a resonator from its layout (a few seconds):
+
+```python
+from mkidtools import em
+
+layout = em.shapes.lekid()  # or em.Layout.from_gds("chip.gds", {"metal": (1, 0)}, window=...)
+materials = em.MaterialMap.uniform(em.Material(L_s=10e-12), ["metal"])  # 10 pH/sq film
+mode = em.solve_layout(layout, materials, em.Substrate(eps_r=11.45), h=1e-6,
+                       magnetics="first-order")[0]
+coupling = em.coupling_q(mode)
+print(f"f_r = {mode.f_r / 1e9:.3f} GHz, alpha = {mode.alpha['metal']:.3f}, Q_c = {coupling.Q_c:.0f}")
+```
+
 The [Quickstart](docs/getting-started/quickstart.md) page explains each step and plots the results. It also explains
 why, for a few fits in a hundred, `stderr` is `None` (lmfit's default `leastsq` method could not estimate the
 uncertainties) and how to get them with `method="least_squares"`.
@@ -99,10 +125,12 @@ and open <http://127.0.0.1:8000>. It contains:
   [quickstart](docs/getting-started/quickstart.md), [using your own data](docs/getting-started/your-own-data.md) and
   the optional [tutorial datasets](docs/getting-started/tutorial-data.md).
 - **Tutorials**: Jupyter notebooks in `docs/tutorials/` ([overview](docs/tutorials/index.md)) covering resonator
-  fits, resonator finding, temperature sweeps, power sweeps, photon pulses and proximity-effect bilayers. They run
-  on simulated data.
+  fits, resonator finding, temperature sweeps, power sweeps, photon pulses, proximity-effect bilayers, planar
+  resonators from a layout, and photon response versus absorption position. They run on simulated data or generated
+  layouts.
 - **Physics background**: derivations of every model, starting from an
-  [MKID primer](docs/background/mkid-primer.md).
+  [MKID primer](docs/background/mkid-primer.md); the electromagnetic solver is described in
+  [Electromagnetics of planar resonators](docs/background/em-solver.md).
 - **How-to guides**: [data formats](docs/how-to/data-formats.md), [parallel processing](docs/how-to/parallel.md),
   [large datasets](docs/how-to/large-datasets.md) and [fitting tips](docs/how-to/fitting-tips.md).
 - **API reference** generated from the docstrings.

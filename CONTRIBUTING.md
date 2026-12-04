@@ -36,10 +36,10 @@ results must never be committed.
 
 | Directory | Contents |
 |---|---|
-| `src/mkidtools/models/` | Physics models as pure functions of physical parameters: S21, nonlinearity, TLS, BCS gap, Mattis–Bardeen, readout heating, IQ inversion, Usadel. **No lmfit here.** |
+| `src/mkidtools/models/` | Physics models as pure functions of physical parameters: S21, nonlinearity, TLS, BCS gap, Mattis–Bardeen, readout heating, IQ inversion, Usadel, CPW lines. **No lmfit here.** |
 | `src/mkidtools/fitting/` | Fitting machinery (lmfit wrappers, parameter setup, initial guesses) built on `models/` |
 | `src/mkidtools/io/` | File loaders. Metadata such as temperature and power comes from filenames or file headers |
-| `src/mkidtools/em/` | Quasi-static electromagnetic solver for planar resonators: layouts, materials, grids, rasterisation, solvers. Physics that has a closed form (e.g. CPW line parameters) goes in `models/` |
+| `src/mkidtools/em/` | Quasi-static electromagnetic solver for planar resonators: layouts and materials, grids and rasterisation, parametric shapes, the kinetic, capacitance and magnetic solvers, the mode solver, the coupling quality factor, response and pulse maps, quasiparticle trapping. Physics that has a closed form (e.g. CPW line parameters) goes in `models/` |
 | `src/mkidtools/pulses/` | Photon-pulse processing: coordinates, masks, templates, optimal filters, calibration, resolving power |
 | `src/mkidtools/resonator_id.py` | Finding resonators in wide frequency sweeps, separate from I/O |
 | `src/mkidtools/simulate.py` | Synthetic data for tests, tutorials and checking fits |
