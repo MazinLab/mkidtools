@@ -58,6 +58,7 @@ groups of extras add tools you may want:
 |---|---|---|
 | `dev` | `pip install -e ".[dev]"` | pytest, pytest-cov and hypothesis (testing), ruff (linting), sympy (for the derivation scripts), nbmake (testing notebooks), ipykernel (Jupyter) |
 | `docs` | `pip install -e ".[docs]"` | MkDocs Material and the plugins that build this documentation site |
+| `em` | `pip install -e ".[em]"` | gdstk, to read and write GDSII layouts for the electromagnetic solver (`mkidtools.em`); generated layouts work without it |
 
 You can combine them: `pip install -e ".[dev,docs]"`. Keep the quotes; without them, zsh (the default shell on
 macOS) tries to interpret the square brackets and fails with `no matches found`.

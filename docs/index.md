@@ -15,7 +15,7 @@ measure hundreds of pixels. The [MKID primer](background/mkid-primer.md) explain
 
 ## What mkidtools does
 
-The package is organised around four measurement workflows, plus two supporting tools.
+The package is organised around four measurement workflows, plus three supporting tools.
 
 | Workflow | What you measure | What you get | Main functions |
 |---|---|---|---|
@@ -31,6 +31,11 @@ The supporting tools are:
 - **Proximity-effect models.** `mkidtools.models.usadel_multilayer` solves the Usadel equations for
   superconducting multilayers (for example a superconductor on a normal metal), giving the critical temperature,
   the gap and the sheet impedance of a bilayer. See [Proximity effect](background/proximity-effect.md).
+- **Electromagnetic modelling of planar resonators.** `mkidtools.em` takes a layout (GDSII or generated) and the
+  films' sheet inductances, and computes in seconds the resonance frequency, the current density, the kinetic
+  inductance fraction of each material, the coupling quality factor, and pulse shapes versus photon absorption
+  position, including quasiparticle trapping in hybrid resonators. It can also infer a film's sheet inductance from
+  a measured frequency. See [Electromagnetics of planar resonators](background/em-solver.md) and Tutorials 7 and 8.
 
 Everything is tested on synthetic data from `mkidtools.simulate`, which generates sweeps and pulse runs with known
 parameters. You can use the same generators to learn what each fit parameter does before you trust a fit on your

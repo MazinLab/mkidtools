@@ -15,4 +15,4 @@ dependencies:
   - jupyterlab
   - pip
   - pip:
-      - -e ".[dev,docs]"
+      - -e ".[dev,docs,em]"
