@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pytest
 
@@ -135,3 +137,37 @@ def test_lekid_closed_cutout_encloses_the_resonator():
     assert len(holes[True]) == 1            # a ground ring surrounds the resonator
     with pytest.raises(ValueError):
         shapes.lekid(closed_cutout=True, closing_width=0.0)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("n_legs", [1, 4, 5])
+def test_lekid_double_meander(n_legs):
+    """The doubled meander joins the two electrodes and nothing else does: without it the island
+    falls in two. Its metal is the two strands of every leg plus the turns."""
+    sg, lw = 0.5e-6, 2e-6
+    lay = shapes.lekid(double_meander=True, n_legs=n_legs, strand_gap=sg)
+    mm = MaterialMap.uniform(Material(1e-12), ["metal"])
+    g = em.detect_lattice(lay).max_spacing_grid(lay.bbox(), sg)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")             # no overlapping polygons, no snapped cells
+        reg = em.classify(em.rasterize(lay, g, mm), island_seed=lay.markers["island"],
+                          feedline_seed=lay.markers["feedline"])
+    assert em.connected_components(reg.island)[1] == 1
+    y_bus = lay.markers["island"][1] - 3e-6         # lower edge of the bottom bus (6 µm wide)
+    below = g.y_centers[:, None] < y_bus
+    assert em.connected_components(reg.island & ~below)[1] == 2
+    leg = 100e-6 + 2e-6 - 2 * 2e-6                    # finger_length + finger_gap - 2 line_gap
+    area = (reg.island & below).sum() * g.cell_area
+    strands = 2 * n_legs * leg * lw
+    assert strands < area < strands + (n_legs + 2) * 12e-12   # turns and stubs: a few µm² each
+
+
+@pytest.mark.unit
+def test_lekid_double_meander_validation():
+    with pytest.raises(ValueError, match="odd"):
+        shapes.lekid(n_legs=4)
+    shapes.lekid(n_legs=4, double_meander=True)
+    with pytest.raises(ValueError, match="overlap"):
+        shapes.lekid(double_meander=True, inductor_layer="ind", overlap=3e-6)
+    with pytest.raises(ValueError, match="strand_gap"):
+        shapes.lekid(double_meander=True, strand_gap=0.0)

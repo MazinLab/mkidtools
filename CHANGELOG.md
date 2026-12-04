@@ -50,7 +50,24 @@ unchanged, so code written for the internal package needs only the import name c
   adjoint problem by a shift-and-invert Lanczos exponential, so pulses, snapshots, matched-filter amplitudes and
   amplitude histograms for uniform illumination are available for every absorption point (≈0.1 s per map).
   Checked against dense matrix exponentials, forward diffusion from a point, and the 1-D Neumann series. Tutorial 08.
-  Q_c and quasiparticle trapping in hybrid resonators follow.
+- Coupling quality factor (`em.coupling_q`):
+  1/Q_c = (ω/2c)(Z₀q_fl² + Φ_fl²/Z₀), with the feedline charge from the method of moments and the linked flux by
+  reciprocity against a 1 A line current through the window. The flux depends only on the line current's profile
+  where it enters and leaves, not on its completion inside (checked to 1e-11). Z₀ and the current profile come from
+  the feedline's cross-section at the window edge (`em.feedline_cross_section`, thin-film L′ and the exact TEM C′).
+  Gives the capacitive and inductive parts separately; the inductive part dominates in an open-cutout
+  lumped-element resonator. The return current's path sets the inductive part: by default (`ground="tied"`)
+  the grounds on both sides of the feedline are shorted to each other at the window edge, as by a simulator's box
+  walls or by crossovers on a chip; `ground="free"` keeps each ground's uniform-line share.
+  `window_exchange="ground"` (in `solve_layout`, `ModeSolver` and `InductanceSolver`) ties the ground to an ideal
+  conductor at the window edge, so return currents can pass between ground pieces there. Against Sonnet, with the
+  grounds tied: 13 simulations of a hybrid lumped-element resonator family (Q_c 12k–86k) within 0.78–1.26, and
+  seven single-film array resonators (six lumped, one shorted quarter-wave CPW; Q_c 19k–1.1M) within 0.74–1.24;
+  f_r within 0.2 % of Sonnet after both are extrapolated to zero cell size (first family).
+  `tools/export_em_validation_cases.py` writes GDS files and
+  predictions for further comparisons. `shapes.lekid(double_meander=True)` draws the inductor as a doubled
+  (bifilar) meander below a bus cut between its terminals, as in many array designs. Quasiparticle trapping in
+  hybrid resonators follows.
 
 ### Changes relative to the internal predecessor
 

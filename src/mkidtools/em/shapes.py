@@ -205,6 +205,77 @@ def quarter_wave_cpw(
     )
 
 
+def _bifilar_meander(
+    x_start: float,
+    y_bus: float,
+    n_legs: int,
+    leg_length: float,
+    width: float,
+    strand_gap: float,
+    leg_gap: float,
+    stub: float,
+) -> tuple[list[NDArray], float, float, float]:
+    """A doubled (bifilar) meander hanging below a bus whose bottom edge is at ``y_bus``.
+
+    Two strands of ``width``, ``strand_gap`` apart, leave the bus side by side at
+    ``x_start`` (strand A) and ``x_start + width + strand_gap`` (strand B), turn into the first
+    leg, and wind as a pair through ``n_legs`` horizontal legs of length ``leg_length`` (pitch
+    ``2 width + strand_gap + leg_gap``), swapping sides at every turn; at the far end of the last
+    leg they are joined. Every leg therefore carries equal and opposite currents ``strand_gap``
+    apart.
+
+    Returns
+    -------
+    polygons : list of ndarray
+    split_lo, split_hi : float
+        x range of the cut the bus needs between the two terminals [m].
+    y_bottom : float
+        Lowest y of the meander [m].
+    """
+    w, sg = width, strand_gap
+    pitch = 2 * w + sg + leg_gap
+    xl, xr = x_start, x_start + leg_length
+    pair = 2 * w + sg
+    # local coordinates: u measured downward from the bus edge
+    u0 = stub
+    polys: list[NDArray] = []
+
+    def rect_u(x0: float, u0_: float, x1: float, u1: float) -> None:
+        polys.append(rectangle(x0, y_bus - u1, x1, y_bus - u0_))
+
+    # terminal stubs: strand A (outer at the first turn) and strand B
+    rect_u(xl, 0.0, xl + w, u0 + pair)
+    rect_u(xl + w + sg, 0.0, xl + pair, u0 + w)
+    for k in range(n_legs):
+        uk = u0 + k * pitch                      # near (bus-side) strand: [uk, uk + w]
+        far = (uk + w + sg, uk + pair)           # far strand
+        near = (uk, uk + w)
+        # ends of the leg: the start end is where it came from (k = 0: the terminals)
+        start_x, end_x = (xl, xr) if k % 2 == 0 else (xr, xl)
+        sgn = 1.0 if end_x > start_x else -1.0
+        # rectangles abut without overlapping: at the start end, the far strand begins after the
+        # outer connector (or terminal A) and the near strand after the inner one (or terminal B)
+        far_x0 = start_x + sgn * w
+        near_x0 = start_x + sgn * (2 * w + sg)
+        if k < n_legs - 1:
+            # turn at the end: near strand outer (connector at the extreme), far strand inner
+            near_x1, far_x1 = end_x - sgn * w, end_x - sgn * (2 * w + sg)
+            ul = u0 + (k + 1) * pitch
+            ox = sorted((end_x - sgn * w, end_x))
+            ix = sorted((end_x - sgn * (2 * w + sg), end_x - sgn * (w + sg)))
+            rect_u(ox[0], near[0], ox[1], ul + pair)        # outer: near(k) -> far(k + 1)
+            rect_u(ix[0], far[0], ix[1], ul + w)            # inner: far(k) -> near(k + 1)
+        else:
+            near_x1 = far_x1 = end_x - sgn * w
+            jx = sorted((end_x - sgn * w, end_x))
+            rect_u(jx[0], near[0], jx[1], far[1])           # the two strands joined
+        for (a, b), (x0, x1) in ((near, (near_x0, near_x1)), (far, (far_x0, far_x1))):
+            lo, hi = sorted((x0, x1))
+            rect_u(lo, a, hi, b)
+    y_bottom = y_bus - (u0 + (n_legs - 1) * pitch + pair)
+    return polys, xl + w, xl + w + sg, y_bottom
+
+
 def lekid(
     *,
     n_legs: int = 9,
@@ -228,6 +299,8 @@ def lekid(
     overlap: float = 0.0,
     closed_cutout: bool = False,
     closing_width: float = 4e-6,
+    double_meander: bool = False,
+    strand_gap: float | None = None,
 ) -> Layout:
     """A lumped-element resonator capacitively coupled to a CPW feedline.
 
@@ -281,14 +354,27 @@ def lekid(
         surrounds the resonator.
     closing_width : float
         Width of that strip [m].
+    double_meander : bool
+        Draw the inductor as a doubled (bifilar) meander, as in many array designs: two strands
+        ``strand_gap`` apart wind together as a pair and are joined at the far end, so that every
+        leg carries equal and opposite currents and the inductor has almost no magnetic moment.
+        It hangs below a bus along the bottom of the capacitor, which is cut between the two
+        strands' terminals (left part on the left electrode, right part on the right one).
+        ``n_legs`` then counts the legs of the pair (any number), and ``line_gap`` is the gap
+        between neighbouring pairs.
+    strand_gap : float, optional
+        Gap between the two strands of a doubled meander [m]; default ``line_gap``.
 
     Returns
     -------
     Layout
-        Markers ``"island"`` (middle of the bottom inductor leg) and ``"feedline"``.
+        Markers ``"island"`` (middle of the bottom inductor leg; with ``double_meander``, the left
+        part of the bottom bus) and ``"feedline"``.
     """
-    if n_legs < 1 or n_legs % 2 == 0:
-        raise ValueError("n_legs must be a positive odd number")
+    if n_legs < 1 or (n_legs % 2 == 0 and not double_meander):
+        raise ValueError(
+            "n_legs must be a positive odd number (any positive number with double_meander)"
+        )
     if n_fingers < 2:
         raise ValueError("n_fingers must be at least 2")
     _positive(
@@ -315,27 +401,45 @@ def lekid(
 
     metal: list[NDArray] = []
     legs: list[NDArray] = []
-    pitch = lw + lg
-    y_leg = [margin + k * pitch for k in range(n_legs)]
     xa, xb = x1 + lg, x2 - lg                    # leg extent
-    for k, y in enumerate(y_leg):
-        legs.append(rectangle(xa, y, xb, y + lw))
-        if k < n_legs - 1:                       # connector to the next leg
-            xc = xb - lw if k % 2 == 0 else xa
-            metal.append(rectangle(xc, y + lw, xc + lw, y_leg[k + 1]))
-    # taps from the first leg to the left bus and from the last leg to the right bus
-    metal.append(rectangle(x1, y_leg[0], xa, y_leg[0] + lw))
-    metal.append(rectangle(xb, y_leg[-1], x2, y_leg[-1] + lw))
-    if hybrid and overlap > 0:
-        # every leg is traversed end to end, so both of its ends join `layer` metal
-        for y in y_leg:
-            metal.append(rectangle(xa, y, xa + overlap, y + lw))
-            metal.append(rectangle(xb - overlap, y, xb, y + lw))
-    y_top_leg = y_leg[-1] + lw
+    fpitch = finger_width + finger_gap
+    if double_meander:
+        sg = line_gap if strand_gap is None else strand_gap
+        _positive(strand_gap=sg)
+        if overlap > lg:
+            raise ValueError("overlap must not exceed line_gap with double_meander")
+        pair_pitch = 2 * lw + sg + lg
+        y_bus0 = margin + lg + (n_legs - 1) * pair_pitch + 2 * lw + sg   # bottom bus, lower edge
+        legs, split_lo, split_hi, _ = _bifilar_meander(xa, y_bus0, n_legs, xb - xa, lw, sg, lg, lg)
+        # bus along the bottom of the capacitor, cut between the two terminals
+        metal.append(rectangle(x1, y_bus0, split_lo, y_bus0 + bus_width))
+        metal.append(rectangle(split_hi, y_bus0, x2, y_bus0 + bus_width))
+        if hybrid and overlap > 0:
+            metal.append(rectangle(xa, y_bus0 - overlap, split_lo, y_bus0))
+            metal.append(rectangle(split_hi, y_bus0 - overlap, split_hi + lw, y_bus0))
+        y_f0 = y_bus0 + bus_width + finger_gap
+        island_marker = (0.5 * (x1 + split_lo), y_bus0 + 0.5 * bus_width)
+    else:
+        pitch = lw + lg
+        y_leg = [margin + k * pitch for k in range(n_legs)]
+        for k, y in enumerate(y_leg):
+            legs.append(rectangle(xa, y, xb, y + lw))
+            if k < n_legs - 1:                       # connector to the next leg
+                xc = xb - lw if k % 2 == 0 else xa
+                metal.append(rectangle(xc, y + lw, xc + lw, y_leg[k + 1]))
+        # taps from the first leg to the left bus and from the last leg to the right bus
+        metal.append(rectangle(x1, y_leg[0], xa, y_leg[0] + lw))
+        metal.append(rectangle(xb, y_leg[-1], x2, y_leg[-1] + lw))
+        if hybrid and overlap > 0:
+            # every leg is traversed end to end, so both of its ends join `layer` metal
+            for y in y_leg:
+                metal.append(rectangle(xa, y, xa + overlap, y + lw))
+                metal.append(rectangle(xb - overlap, y, xb, y + lw))
+        y_bus0 = y_leg[0]
+        y_f0 = y_leg[-1] + lw + separation
+        island_marker = (0.5 * (xa + xb), y_leg[0] + 0.5 * lw)
 
     # capacitor
-    y_f0 = y_top_leg + separation
-    fpitch = finger_width + finger_gap
     y_cap_top = y_f0 + n_fingers * fpitch - finger_gap
     for k in range(n_fingers):
         y = y_f0 + k * fpitch
@@ -343,7 +447,6 @@ def lekid(
             metal.append(rectangle(x1, y, x2 - finger_gap, y + finger_width))
         else:
             metal.append(rectangle(x1 + finger_gap, y, x2, y + finger_width))
-    y_bus0 = y_leg[0]
     y_bar0 = y_cap_top + finger_gap
     y_bar1 = y_bar0 + coupler_width
     metal.append(rectangle(margin, y_bus0, x1, y_bar0))          # left bus, up to the bar
@@ -383,7 +486,7 @@ def lekid(
     return Layout(
         layers,
         markers={
-            "island": (0.5 * (xa + xb), y_leg[0] + 0.5 * lw),
+            "island": island_marker,
             "feedline": (0.5 * xl, 0.5 * (y_fl_lo + y_fl_hi)),
         },
     )

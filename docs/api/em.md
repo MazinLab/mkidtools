@@ -48,6 +48,12 @@ kinetic-inductance fractions, with or without the magnetic inductance). The phys
     options:
       heading_level: 3
 
+## Coupling quality factor
+
+::: mkidtools.em.coupling
+    options:
+      heading_level: 3
+
 ## Kinetic-inductance operator
 
 ::: mkidtools.em.kinetic

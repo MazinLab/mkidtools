@@ -10,8 +10,9 @@ conductor classification (:mod:`~mkidtools.em.grid`); parametric test layouts
 (:mod:`~mkidtools.em.shapes`); the kinetic-inductance operator (:mod:`~mkidtools.em.kinetic`); the
 method-of-moments capacitance (:mod:`~mkidtools.em.electrostatics`); the magnetic inductance and
 currents on all metal (:mod:`~mkidtools.em.magnetostatics`); the mode solver
-(:mod:`~mkidtools.em.mode`); and the response to quasiparticles and pulse shapes versus absorption
-position (:mod:`~mkidtools.em.response`, :mod:`~mkidtools.em.diffusion`).
+(:mod:`~mkidtools.em.mode`); the response to quasiparticles and pulse shapes versus absorption
+position (:mod:`~mkidtools.em.response`, :mod:`~mkidtools.em.diffusion`); and the coupling quality
+factor to a feedline (:mod:`~mkidtools.em.coupling`).
 
 Example
 -------
@@ -24,6 +25,12 @@ Example
 """
 
 from mkidtools.em import shapes
+from mkidtools.em.coupling import (
+    CouplingResult,
+    FeedlineCrossSection,
+    coupling_q,
+    feedline_cross_section,
+)
 from mkidtools.em.diffusion import PulseMap, diffusion_laplacian, normal_state_diffusion
 from mkidtools.em.electrostatics import CapacitanceSolver, ChargeSolution, Substrate
 from mkidtools.em.errors import ConvergenceError, GeometryError, GeometryWarning
@@ -56,8 +63,10 @@ __all__ = [
     "CapacitanceSolver",
     "ChargeSolution",
     "ConvergenceError",
+    "CouplingResult",
     "CurrentSolution",
     "Extrapolation",
+    "FeedlineCrossSection",
     "FilmResponse",
     "GeometryError",
     "GeometryWarning",
@@ -78,9 +87,11 @@ __all__ = [
     "classify",
     "connected_components",
     "corner_contacts",
+    "coupling_q",
     "coverage",
     "detect_lattice",
     "diffusion_laplacian",
+    "feedline_cross_section",
     "infer_sheet_inductance",
     "kinetic_operator",
     "normal_state_diffusion",

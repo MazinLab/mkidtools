@@ -259,6 +259,11 @@ class ModeSolver:
         Default for :meth:`solve`.
     darwin : bool, optional
         Include the magnetic energy of the charging currents' displacement current (γ factor).
+    window_exchange : {False, "ground", True}, optional
+        With magnetics, how metal at the window edge connects to the outside; see
+        :class:`~mkidtools.em.magnetostatics.InductanceSolver`. ``"ground"`` ties the ground to an
+        ideal conductor there, like the walls of a simulator's sample box that the ground plane
+        touches.
     workers : int, optional
         FFT threads.
     """
@@ -270,13 +275,16 @@ class ModeSolver:
         *,
         magnetics: str | None = None,
         darwin: bool = True,
+        window_exchange: bool | str = False,
         workers: int | None = None,
     ):
         _check_magnetics(magnetics)
+        _check_exchange(window_exchange)
         self.regions = regions
         self.substrate = substrate
         self.magnetics = magnetics
         self.darwin = darwin
+        self.window_exchange = window_exchange
         self.workers = workers
         self._ind = None
         self.cap = CapacitanceSolver(regions, substrate, workers=workers)
@@ -307,7 +315,8 @@ class ModeSolver:
 
         if self._ind is None:
             self._ind = InductanceSolver(
-                self.regions, self.substrate, L_s, darwin=self.darwin, workers=self.workers
+                self.regions, self.substrate, L_s, darwin=self.darwin,
+                window_exchange=self.window_exchange, workers=self.workers,
             )
         elif not np.array_equal(self._ind.L_s, L_s):
             self._ind.set_sheet_inductance(L_s)
@@ -613,6 +622,11 @@ class ModeSolver:
         )
 
 
+def _check_exchange(window_exchange) -> None:
+    if window_exchange not in (False, True, "ground"):
+        raise ValueError("window_exchange must be False, True or 'ground'")
+
+
 def _check_magnetics(magnetics) -> None:
     if magnetics not in (None, "first-order", "self-consistent"):
         raise ValueError(
@@ -758,6 +772,7 @@ def solve_layout(
     allow_partial_island: bool = False,
     tol: float = 1e-7,
     magnetics: str | None = None,
+    window_exchange: bool | str = False,
 ) -> list[ModeResult]:
     """Rasterise, classify and solve a layout in one call.
 
@@ -787,6 +802,8 @@ def solve_layout(
         Eigen-residual tolerance.
     magnetics : {None, "first-order", "self-consistent"}, optional
         Include the magnetic (geometric) inductance and the kinetic inductance of the ground.
+    window_exchange : {False, "ground", True}, optional
+        See :class:`ModeSolver`.
 
     Returns
     -------
@@ -808,4 +825,5 @@ def solve_layout(
         feedline_layers=feedline_layers,
         allow_partial_island=allow_partial_island,
     )
-    return ModeSolver(regions, substrate, magnetics=magnetics).solve(n_modes, tol=tol)
+    solver = ModeSolver(regions, substrate, magnetics=magnetics, window_exchange=window_exchange)
+    return solver.solve(n_modes, tol=tol)
