@@ -11,9 +11,9 @@ kinetic-inductance fraction of each material, and the coupling quality factor.
     The solver is being added in stages. This release contains the CPW line models, the geometry layer, the mode
     solver (resonance frequency, current density, kinetic-inductance fraction per material, sheet inductance inferred
     from a measured frequency), the magnetic (geometric) inductance including the kinetic inductance of the ground
-    plane, the response to quasiparticles with pulse shapes versus photon absorption position, and the coupling
-    quality factor (compared so far with one family of full-wave simulations). Quasiparticle trapping in hybrid
-    resonators follows in a later release; see the [changelog](../changelog.md).
+    plane, the response to quasiparticles with pulse shapes versus photon absorption position, the coupling quality
+    factor (compared with full-wave simulations), and quasiparticle trapping in hybrid resonators. See the
+    [changelog](../changelog.md).
 
 ## Which model to use
 
@@ -23,6 +23,7 @@ kinetic-inductance fraction of each material, and the coupling quality factor.
 | Straight CPW or any set of parallel coplanar strips with kinetic inductance | `cpw_inductance_per_length`, `thin_film_line_inductance` | $L'$, its kinetic and magnetic parts, current distribution $K(x)$, for any Pearl length | ~10 ms |
 | Arbitrary planar layout, kinetic inductance only | `em.solve_layout`, `em.ModeSolver` | $f_r$, $K(x,y)$, kinetic $\alpha$ per material, $L_s$ from a measured $f_r$ | ~3 s for a 250 µm resonator at $h$ = 1 and 0.5 µm; ~1 s per $L_s$ change |
 | Response per quasiparticle and pulse shape versus absorption position | `em.response_map`, `em.PulseMap` | instantaneous response map, pulses for every absorption point, matched-filter amplitudes, amplitude histograms for uniform illumination | ~0.1–0.5 s after the mode solve |
+| Pulses in hybrid resonators, including photons absorbed in the high-gap film | `em.TrappingPulseMap` | as above, for two films with one-way trapping and downconversion gain; quasiparticles reaching the trap per quasiparticle created | ~0.5 s after the mode solve |
 | Arbitrary planar layout with geometric inductance | `em.solve_layout(..., magnetics="first-order")` | as above, plus $L_\mathrm{geo}$, ground-plane kinetic inductance, the full $\alpha$ and the active $\alpha$ of hybrids, currents on all metal | about 1 s more at $h$ = 0.5 µm |
 | Coupling to a feedline | `em.coupling_q(mode)` | $Q_c$, its capacitive and inductive parts, the feedline's $Z_0$ from its cross-section | ~0.1 s after a mode solve with magnetics |
 
@@ -348,9 +349,74 @@ tests check the Krylov exponential against a dense matrix exponential, the adjoi
 from a point, a strip against the exact Neumann series for 1-D diffusion, and conservation: at late times the
 response tends to the island average.
 
-The model is linear. Not included yet: trapping between films of different gap, energy-dependent diffusion during
-relaxation (Kaplan et al.), density-dependent recombination near the hot spot, and the readout's own response time
-(the resonator ring-down, about $Q_r/\pi f_r$).
+**The current along an inductor is not quite uniform.** The inductor's own capacitance draws charging current along
+it, so it behaves as a short transmission line, and the current, and with it the response, varies from one end to
+the other. For a doubled meander, a two-wire line shorted at its far end, the current falls from the joined end to
+the terminals roughly as $\cos\beta\ell$, with $\beta\ell \propto f\ell\sqrt{L'C'}$: high sheet inductance, close strands
+and long lines make it grow. Typical array inductors (a 40 µm doubled meander at 10 pH/sq and 4.4 GHz) vary by about
+4 % in current; a 0.5 mm doubled meander at 18 pH/sq and 5 GHz by 13 %. Corners add local crowding. Both set a floor on
+the energy resolution of devices illuminated over the whole inductor.
+
+The model is linear. Not included yet: energy-dependent diffusion during relaxation (Kaplan et al.),
+density-dependent recombination near the hot spot, and the readout's own response time (the resonator ring-down,
+about $Q_r/\pi f_r$).
+
+### Trapping in hybrid resonators
+
+A hybrid resonator joins a low-gap film L (the inductor) to a high-gap film H (capacitor, contacts). A photon
+absorbed in H makes $N_H = \eta E/\Delta_H$ quasiparticles there; if they reach the inductor, they produce a pulse
+from a photon that hit the "insensitive" metal. This is the physics of position-sensitive strip detectors, a Ta
+absorber between Al resonators ([Mazin et al. 2006](../references.md#mazin2006)). `em.TrappingPulseMap` follows the
+quasiparticles:
+
+- **Two populations.** Quasiparticles in H and in L, counted per cell, diffuse in their own film ($D_H$, $D_L$) and
+  are lost at their own rates ($1/\tau_H$, $1/\tau_L$). In an overlap both films are present (`layers=`), and both
+  populations live there.
+- **Contacts.** Where the films touch, an H quasiparticle crosses into L at the rate $1/(t_H/v_t + t_H^2/2D_H)$, with
+  $v_t$ the interface transmission velocity (infinite by default, a clean contact) and $t_H$ the H thickness. In L it
+  relaxes and comes out as $g$ quasiparticles. The contacts are the overlaps, or only the cells of a via layer
+  (`contacts="via"`) when the process opens the resist between the films in vias; an overlap without a via, such as
+  an air bridge, passes nothing. Films drawn side by side touch across their common edge, at the rate
+  $1/(h(h/2D_H + 1/v_t))$: diffusion to the face in series with the interface.
+- **Confinement.** Quasiparticles in L sit below $\Delta_H$ and cannot cross back
+  ([Booth 1987](../references.md#booth1987)). They are reflected at L|H boundaries and stay in their segment of L.
+- **Gain.** A quasiparticle that enters L near $\Delta_H$ relaxes to $\Delta_L$. Its phonons can break further pairs
+  only if $\Delta_H > 3\Delta_L$, and energy conservation bounds the gain by $\Delta_H/\Delta_L$ (Booth 1987); phonons
+  that escape into the substrate during the cascade lower it ([Kozorezov et al. 2000](../references.md#kozorezov2000)).
+  So $1 \le g \le \Delta_H/\Delta_L$, and $g$ is best fitted, like $D$ and $\tau$.
+- **Response.** Each population responds with its film's $S_2/4N_0\Delta_0At$ times its share of the cell's inductive
+  energy. In an overlap the two films carry the current in parallel, film f holding $L_\mathrm{other}/(L_H + L_L)$ of
+  it.
+
+The populations obey $dN/dt = -BN$ with a sparse rate matrix that is not symmetric, because transfer runs one way. The
+pulse from every absorption point again follows from one adjoint solve, $e^{-B^\mathsf{T}t}q$, computed by
+shift-and-invert Arnoldi (one factorisation of $I + \gamma B^\mathsf{T}$, checked a posteriori by enlarging the basis;
+about 0.5 s for a 250 µm resonator at 1 µm). `trapped_quasiparticles()` gives, from one steady-state solve, the
+number of L quasiparticles produced per quasiparticle created in each cell. A photon makes $\eta E/\Delta$
+quasiparticles of the film that absorbs it, so pass `photon_energy` to `pulse`, `filtered_amplitude` or
+`amplitude_histogram` to compare absorptions in the two films.
+
+**Scales.** Near the gap edge, quasiparticles diffuse at roughly 0.1–0.3 of the normal-state
+$D_N = 1/(2e^2N_0\rho_n)$, which is about 0.5–1 cm²/s for NbN, NbTiN or TiN. With a lifetime of 1 µs in such a film,
+the diffusion length $\sqrt{D_H\tau_H}$ is a few µm: only metal within a few µm of a contact feeds the trap, and the
+bulk of a capacitor stays dark. Lifetimes in high-gap films are poorly known, so $\tau_H$ is a fit parameter.
+
+**Tests.** The steady-state trapping probability of a strip of length $\ell$ with the contact at one end,
+$\cosh((\ell - x)/\lambda)/[\cosh(\ell/\lambda) + (D/\lambda v_t)\sinh(\ell/\lambda)]$ with $\lambda = \sqrt{D\tau}$, for a
+transparent and a resistive interface (to 0.2 % at $h = \lambda/30$); conservation of quasiparticles at $g = 1$
+without loss; the adjoint pulses against a dense forward exponential, for absorptions in either film, with and
+without vias; the transfer rate in a uniform overlap; and the plain pulse map when only one film is present.
+
+**Limits of the model.**
+
+- It is linear. Recombination is quadratic in density, which matters near the hot spot of an optical photon in a
+  small volume and when a small trap concentrates quasiparticles.
+- One-way transfer assumes that a quasiparticle entering L relaxes below $\Delta_H$ before it can diffuse back into H.
+  That holds for large gap ratios and L features wider than the relaxation length; it is doubtful for gap ratios near
+  3 (TiN/Al) or narrow L lines bounded by H on both sides.
+- Overlaps are two separate films. The proximity effect gives a bilayer an intermediate gap, which weakens the trap;
+  it is a later refinement, as is energy-dependent diffusion.
+- Thermal release from L back into H is left out; it matters only when $\Delta_H - \Delta_L$ is within 10–20 $k_BT$.
 
 ## Kinetic-inductance fractions
 
@@ -513,6 +579,7 @@ return current then avoids a ground whose path detours through every cell.
 | `mkidtools.em.magnetostatics` | `InductanceSolver` (energy-minimising currents on all metal, partial inductances by FFT, Darwin term), `CurrentSolution` |
 | `mkidtools.em.response` | `FilmResponse`, `response_map`, `ResponseMap` (response per quasiparticle in each cell) |
 | `mkidtools.em.diffusion` | `PulseMap` (pulses, snapshots, filter amplitudes, amplitude histograms), `diffusion_laplacian`, `normal_state_diffusion` |
+| `mkidtools.em.trapping` | `TrappingPulseMap` (pulses in hybrid resonators with trapping), `FilmTransport`, `trapping_rates` |
 | `mkidtools.em.mode` | `ModeSolver`, `ModeResult`, `solve_layout`, `infer_sheet_inductance`, `richardson` |
 | `mkidtools.em.coupling` | `coupling_q` and `CouplingResult` (coupling quality factor), `feedline_cross_section` (feedline $Z_0$ and current profile) |
 | `mkidtools.em._kernels` | Cell integral of 1/r (exact near, multipole far) and the preconditioner symbol |

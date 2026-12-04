@@ -166,8 +166,218 @@ class _ShiftInvertLanczos:
         return self.qnorm * (U @ (np.exp(-np.outer(lam, s)) * U[0, :, None]))
 
 
+class _PulseEvaluation:
+    """Pulse shapes, snapshots and filter outputs from an adjoint solution ``values = V C(t)``.
+
+    Subclasses set ``response``, ``_mask`` (cells where a photon can be absorbed), ``_index`` (the
+    position of each of those cells in the domain order, −1 elsewhere) and implement
+    ``_factors(t, quantity, rows)``, which returns ``(V_rows, C)`` with the response per
+    quasiparticle for an absorption in domain cells ``rows`` (all if None) at times ``t`` equal
+    to ``V_rows @ C``.
+    """
+
+    response: ResponseMap
+    _mask: NDArray
+    _index: NDArray
+
+    def _factors(self, t: NDArray, quantity: str, rows: NDArray | None) -> tuple[NDArray, NDArray]:
+        raise NotImplementedError
+
+    def _count(self, photon_energy: float | None, efficiency: float, rows: NDArray) -> NDArray:
+        """Quasiparticles per absorption for domain cells ``rows`` (1 without a photon energy)."""
+        if photon_energy is None:
+            return np.ones(rows.size)
+        r = self.response
+        names = r.regions.raster.material_names
+        mat = r._material[self._mask][rows]
+        out = np.zeros(rows.size)
+        for name, film in r.films.items():
+            n_qp = film.quasiparticles_per_photon(photon_energy, efficiency)
+            out[mat == names.index(name)] = n_qp
+        return out
+
+    def pulse(
+        self,
+        x: float,
+        y: float,
+        t: ArrayLike,
+        *,
+        quantity: str = "frequency",
+        photon_energy: float | None = None,
+        efficiency: float = 0.57,
+    ) -> NDArray[np.float64]:
+        """Response versus time to an absorption at ``(x, y)`` [m].
+
+        Parameters
+        ----------
+        x, y : float
+            Absorption point [m].
+        t : array_like
+            Times after absorption [s].
+        quantity : {"frequency", "dissipation"}
+            ``δf/f`` or ``δ(1/Q)``.
+        photon_energy : float, optional
+            Photon energy [J]; without it the result is per quasiparticle created.
+        efficiency : float, optional
+            Pair-breaking efficiency η.
+
+        Returns
+        -------
+        ndarray
+            The response at each time (zero if the point is not in the diffusion domain).
+        """
+        if quantity not in ("frequency", "dissipation"):
+            raise ValueError("quantity must be 'frequency' or 'dissipation'")
+        t = np.asarray(t, dtype=float)
+        j, i = self.response.regions.grid.cell_index(x, y)
+        row = self._index[j, i]
+        if row < 0:
+            return np.zeros(t.shape)
+        rows = np.array([row], np.int64)
+        V, C = self._factors(t.ravel(), quantity, rows)
+        out = (V @ C)[0] * self._count(photon_energy, efficiency, rows)[0]
+        return out.reshape(t.shape)
+
+    def snapshot(self, t: float, *, photon_energy: float | None = None,
+                 efficiency: float = 0.57) -> NDArray[np.float64]:
+        """``δf/f`` at time ``t`` [s] for an absorption in each cell (NaN outside the domain)."""
+        V, C = self._factors(np.array([float(t)]), "frequency", None)
+        vals = V @ C[:, 0]
+        rows = np.arange(vals.size, dtype=np.int64)
+        vals = vals * self._count(photon_energy, efficiency, rows)
+        out = np.full(self.response.weight.shape, np.nan)
+        out[self._mask] = vals
+        return out
+
+    def mean_pulse(self, t: ArrayLike, region: NDArray | None = None, *,
+                   photon_energy: float | None = None,
+                   efficiency: float = 0.57) -> NDArray[np.float64]:
+        """Average ``δf/f`` pulse for uniform illumination of ``region``, per quasiparticle or,
+        with ``photon_energy``, per photon."""
+        t = np.asarray(t, dtype=float)
+        rows = np.flatnonzero(self._region(region))
+        V, C = self._factors(t, "frequency", rows)
+        n = self._count(photon_energy, efficiency, rows)
+        return (n @ V / rows.size) @ C
+
+    def _region(self, region: NDArray | None) -> NDArray[np.bool_]:
+        reg = self.response.regions.island if region is None else np.asarray(region, dtype=bool)
+        sel = (reg & self._mask)[self._mask]
+        if not sel.any():
+            raise ValueError("the illuminated region contains no responding cells")
+        return sel
+
+    def apply_filter(self, t: ArrayLike, weights: ArrayLike, *, photon_energy: float | None = None,
+                     efficiency: float = 0.57) -> NDArray[np.float64]:
+        """``Σ_k weights_k R(t_k; r₀)`` for an absorption in each cell, per quasiparticle or, with
+        ``photon_energy``, per photon.
+
+        Any linear estimator of the pulse (an optimal filter for measured noise, the least-squares
+        amplitude over a time window, a pulse integral) has this form.
+
+        Parameters
+        ----------
+        t : array_like
+            Sample times after absorption [s].
+        weights : array_like
+            Filter weights on ``t``, e.g. ``C⁻¹T/(TᵀC⁻¹T)`` for a generalised-least-squares
+            amplitude with noise covariance C and template T.
+
+        Returns
+        -------
+        ndarray, shape (ny, nx)
+            The filter output for a hit in each cell (NaN outside the diffusion domain).
+        """
+        t = np.asarray(t, dtype=float)
+        h = np.asarray(weights, dtype=float)
+        if h.shape != t.shape:
+            raise ValueError("weights must have the shape of t")
+        V, C = self._factors(t, "frequency", None)
+        vals = V @ (C @ h)
+        vals = vals * self._count(photon_energy, efficiency, np.arange(vals.size, dtype=np.int64))
+        out = np.full(self.response.weight.shape, np.nan)
+        out[self._mask] = vals
+        return out
+
+    def filtered_amplitude(
+        self,
+        t: ArrayLike,
+        *,
+        template: ArrayLike | None = None,
+        region: NDArray | None = None,
+        photon_energy: float | None = None,
+        efficiency: float = 0.57,
+    ) -> NDArray[np.float64]:
+        """Matched-filter amplitude of the pulse from an absorption in each cell (white noise).
+
+        Parameters
+        ----------
+        t : array_like
+            Time grid of the filter [s] (non-uniform allowed; trapezoidal weights).
+        template : array_like, optional
+            Filter template on ``t``; default the mean pulse for uniform illumination of
+            ``region``, so that the average amplitude over the region is about 1.
+        region : ndarray of bool, optional
+            Illuminated cells for the default template; default the island.
+        photon_energy, efficiency : float, optional
+            Count the pulses per photon of this energy, ``N = ηE/Δ`` of the film absorbing it,
+            instead of per quasiparticle. This matters where the films differ (hybrids).
+
+        Returns
+        -------
+        ndarray, shape (ny, nx)
+            ``∫T R dt / ∫T² dt`` for each cell: the pulse height in units of the template's, as
+            an optimal filter would report it if every pulse had the template's shape. NaN
+            outside the diffusion domain.
+        """
+        t = np.asarray(t, dtype=float)
+        w = np.zeros_like(t)
+        dt = np.diff(t)
+        w[:-1] += 0.5 * dt
+        w[1:] += 0.5 * dt
+        if template is None:
+            T = self.mean_pulse(t, region, photon_energy=photon_energy, efficiency=efficiency)
+        else:
+            T = np.asarray(template, dtype=float)
+        return self.apply_filter(t, w * T / float(np.sum(w * T * T)),
+                                 photon_energy=photon_energy, efficiency=efficiency)
+
+    def amplitude_histogram(
+        self,
+        t: ArrayLike,
+        *,
+        region: NDArray | None = None,
+        template: ArrayLike | None = None,
+        bins: int | ArrayLike = 60,
+        photon_energy: float | None = None,
+        efficiency: float = 0.57,
+    ) -> tuple[NDArray, NDArray]:
+        """Distribution of matched-filter amplitudes for uniform illumination of ``region``.
+
+        Parameters
+        ----------
+        t, template, photon_energy, efficiency
+            See :meth:`filtered_amplitude`.
+        region : ndarray of bool, optional
+            Illuminated cells; default the island. Photons absorbed where nothing responds are
+            not counted.
+        bins : int or array_like
+            Histogram bins.
+
+        Returns
+        -------
+        density, edges : ndarray
+            Probability density of the amplitude (area-weighted) and the bin edges.
+        """
+        amp = self.filtered_amplitude(t, template=template, region=region,
+                                      photon_energy=photon_energy, efficiency=efficiency)
+        sel = (self.response.regions.island if region is None else np.asarray(region, bool))
+        vals = amp[sel & self._mask]
+        return np.histogram(vals, bins=bins, density=True)
+
+
 @dataclass
-class PulseMap:
+class PulseMap(_PulseEvaluation):
     """Pulse shapes for photons absorbed anywhere in a film, from one adjoint diffusion solve.
 
     Parameters
@@ -262,183 +472,10 @@ class PulseMap:
 
     # -- evaluation -------------------------------------------------------------------------------
 
-    def _adjoint(self, t: NDArray) -> NDArray:
-        """``e^{−t/τ} e^{−DtL}q`` restricted to the responding cells: shape (n_cells, n_t)."""
+    def _factors(self, t: NDArray, quantity: str, rows: NDArray | None) -> tuple[NDArray, NDArray]:
         kr = self._krylov
         C = kr.coefficients(self.D * t) * np.exp(-t / self.tau)[None, :]
-        return kr.V @ C
-
-    def _count(self, photon_energy: float | None, efficiency: float, rows: NDArray) -> NDArray:
-        """Quasiparticles per absorption for the cells at ``rows`` (1 without a photon energy)."""
-        if photon_energy is None:
-            return np.ones(rows.size)
-        r = self.response
-        names = r.regions.raster.material_names
-        mat = r._material[self._mask][rows]
-        out = np.zeros(rows.size)
-        for name, film in r.films.items():
-            n_qp = film.quasiparticles_per_photon(photon_energy, efficiency)
-            out[mat == names.index(name)] = n_qp
-        return out
-
-    def pulse(
-        self,
-        x: float,
-        y: float,
-        t: ArrayLike,
-        *,
-        quantity: str = "frequency",
-        photon_energy: float | None = None,
-        efficiency: float = 0.57,
-    ) -> NDArray[np.float64]:
-        """Response versus time to an absorption at ``(x, y)`` [m].
-
-        Parameters
-        ----------
-        x, y : float
-            Absorption point [m].
-        t : array_like
-            Times after absorption [s].
-        quantity : {"frequency", "dissipation"}
-            ``δf/f`` or ``δ(1/Q)``.
-        photon_energy : float, optional
-            Photon energy [J]; without it the result is per quasiparticle.
-        efficiency : float, optional
-            Pair-breaking efficiency η.
-
-        Returns
-        -------
-        ndarray
-            The response at each time (zero if the point is not in the diffusion domain).
-        """
-        t = np.asarray(t, dtype=float)
-        j, i = self.response.regions.grid.cell_index(x, y)
-        row = self._index[j, i]
-        if row < 0:
-            return np.zeros(t.shape)
-        kr = self._krylov
-        C = kr.coefficients(self.D * t.ravel()) * np.exp(-t.ravel() / self.tau)[None, :]
-        out = kr.V[row] @ C
-        out = out * self._count(photon_energy, efficiency, np.array([row], np.int64))[0]
         if quantity == "dissipation":
-            out = -2.0 * self._beta_inv * out
-        elif quantity != "frequency":
-            raise ValueError("quantity must be 'frequency' or 'dissipation'")
-        return out.reshape(t.shape)
-
-    def snapshot(self, t: float, *, photon_energy: float | None = None,
-                 efficiency: float = 0.57) -> NDArray[np.float64]:
-        """``δf/f`` at time ``t`` [s] for an absorption in each cell (NaN outside the domain)."""
-        vals = self._adjoint(np.array([float(t)]))[:, 0]
-        rows = np.arange(vals.size, dtype=np.int64)
-        vals = vals * self._count(photon_energy, efficiency, rows)
-        out = np.full(self.response.weight.shape, np.nan)
-        out[self._mask] = vals
-        return out
-
-    def mean_pulse(self, t: ArrayLike, region: NDArray | None = None) -> NDArray[np.float64]:
-        """Average ``δf/f`` pulse per quasiparticle for uniform illumination of ``region``."""
-        t = np.asarray(t, dtype=float)
-        sel = self._region(region)
-        Y = self._adjoint(t)
-        return Y[sel].mean(axis=0)
-
-    def _region(self, region: NDArray | None) -> NDArray[np.bool_]:
-        reg = self.response.regions.island if region is None else np.asarray(region, dtype=bool)
-        sel = (reg & self._mask)[self._mask]
-        if not sel.any():
-            raise ValueError("the illuminated region contains no responding cells")
-        return sel
-
-    def apply_filter(self, t: ArrayLike, weights: ArrayLike) -> NDArray[np.float64]:
-        """``Σ_k weights_k R(t_k; r₀)`` for an absorption in each cell, per quasiparticle.
-
-        Any linear estimator of the pulse (an optimal filter for measured noise, the least-squares
-        amplitude over a time window, a pulse integral) has this form.
-
-        Parameters
-        ----------
-        t : array_like
-            Sample times after absorption [s].
-        weights : array_like
-            Filter weights on ``t``, e.g. ``C⁻¹T/(TᵀC⁻¹T)`` for a generalised-least-squares
-            amplitude with noise covariance C and template T.
-
-        Returns
-        -------
-        ndarray, shape (ny, nx)
-            The filter output for a hit in each cell (NaN outside the diffusion domain).
-        """
-        t = np.asarray(t, dtype=float)
-        h = np.asarray(weights, dtype=float)
-        if h.shape != t.shape:
-            raise ValueError("weights must have the shape of t")
-        kr = self._krylov
-        C = kr.coefficients(self.D * t) * np.exp(-t / self.tau)[None, :]
-        out = np.full(self.response.weight.shape, np.nan)
-        out[self._mask] = kr.V @ (C @ h)
-        return out
-
-    def filtered_amplitude(
-        self,
-        t: ArrayLike,
-        *,
-        template: ArrayLike | None = None,
-        region: NDArray | None = None,
-    ) -> NDArray[np.float64]:
-        """Matched-filter amplitude of the pulse from an absorption in each cell (white noise).
-
-        Parameters
-        ----------
-        t : array_like
-            Time grid of the filter [s] (non-uniform allowed; trapezoidal weights).
-        template : array_like, optional
-            Filter template on ``t``; default the mean pulse for uniform illumination of
-            ``region``, so that the average amplitude over the region is about 1.
-        region : ndarray of bool, optional
-            Illuminated cells for the default template; default the island.
-
-        Returns
-        -------
-        ndarray, shape (ny, nx)
-            ``∫T R dt / ∫T² dt`` for each cell (NaN outside the responding films): the pulse height
-            in units of the template's, as an optimal filter would report it if every pulse had
-            the template's shape. NaN outside the diffusion domain.
-        """
-        t = np.asarray(t, dtype=float)
-        w = np.zeros_like(t)
-        dt = np.diff(t)
-        w[:-1] += 0.5 * dt
-        w[1:] += 0.5 * dt
-        T = self.mean_pulse(t, region) if template is None else np.asarray(template, dtype=float)
-        return self.apply_filter(t, w * T / float(np.sum(w * T * T)))
-
-    def amplitude_histogram(
-        self,
-        t: ArrayLike,
-        *,
-        region: NDArray | None = None,
-        template: ArrayLike | None = None,
-        bins: int | ArrayLike = 60,
-    ) -> tuple[NDArray, NDArray]:
-        """Distribution of matched-filter amplitudes for uniform illumination of ``region``.
-
-        Parameters
-        ----------
-        t, template
-            See :meth:`filtered_amplitude`.
-        region : ndarray of bool, optional
-            Illuminated cells; default the island. Photons absorbed where nothing responds are
-            not counted.
-        bins : int or array_like
-            Histogram bins.
-
-        Returns
-        -------
-        density, edges : ndarray
-            Probability density of the amplitude (area-weighted) and the bin edges.
-        """
-        amp = self.filtered_amplitude(t, template=template, region=region)
-        sel = (self.response.regions.island if region is None else np.asarray(region, bool))
-        vals = amp[sel & self._mask]
-        return np.histogram(vals, bins=bins, density=True)
+            C = -2.0 * self._beta_inv * C
+        V = kr.V if rows is None else kr.V[rows]
+        return V, C

@@ -353,6 +353,25 @@ All four packages are by Nicholas Zobrist.
   "Quasiparticle and phonon lifetimes in superconductors," *Phys. Rev. B* **14**, 4854–4873 (1976).
   [doi:10.1103/PhysRevB.14.4854](https://doi.org/10.1103/PhysRevB.14.4854)
 
+- <a id="booth1987"></a>N. E. Booth, "Quasiparticle trapping and the quasiparticle multiplier," *Appl. Phys. Lett.*
+  **50**, 293–295 (1987). [doi:10.1063/1.98229](https://doi.org/10.1063/1.98229)
+
+    Used in: `em.trapping` (one-way trapping into a lower-gap film; multiplication when Δ_H > 3Δ_L, bounded by
+    Δ_H/Δ_L).
+
+- <a id="kozorezov2000"></a>A. G. Kozorezov, A. F. Volkov, J. K. Wigmore, A. Peacock, A. Poelaert, and R. den Hartog,
+  "Quasiparticle-phonon downconversion in nonequilibrium superconductors," *Phys. Rev. B* **61**, 11807–11819
+  (2000). [doi:10.1103/PhysRevB.61.11807](https://doi.org/10.1103/PhysRevB.61.11807)
+
+    Used in: `em.trapping` (the downconversion cascade and phonon loss behind the gain).
+
+- <a id="mazin2006"></a>B. A. Mazin, M. E. Eckart, B. Bumble, S. Golwala, P. K. Day, J. Zmuidzinas, and
+  F. A. Harrison, "Position sensitive x-ray spectrophotometer using microwave kinetic inductance detectors,"
+  *Appl. Phys. Lett.* **89**, 222507 (2006). [doi:10.1063/1.2390664](https://doi.org/10.1063/1.2390664)
+
+    Used in: `em.trapping` (quasiparticles from a high-gap absorber trapped in low-gap resonators; diffusion and
+    loss fitted to position-dependent pulses).
+
     Used in: `models.quasiparticle`, `fitting.power_sweep_fit` (recombination constant and lifetime scaling), and
     the derivation script `qp_heating_d2_rothwarf_taylor.py`.
 
@@ -547,4 +566,5 @@ All four packages are by Nicholas Zobrist.
   exponential," *SIAM J. Sci. Comput.* **27**, 1438–1457 (2006).
   [doi:10.1137/040605461](https://doi.org/10.1137/040605461)
 
-    Used in: `em.diffusion` (shift-and-invert Lanczos for the diffusion propagator).
+    Used in: `em.diffusion` (shift-and-invert Lanczos for the diffusion propagator), `em.trapping` (the
+    shift-and-invert Arnoldi variant for the non-symmetric trapping propagator).

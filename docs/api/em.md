@@ -48,6 +48,12 @@ kinetic-inductance fractions, with or without the magnetic inductance). The phys
     options:
       heading_level: 3
 
+## Quasiparticle trapping in hybrid resonators
+
+::: mkidtools.em.trapping
+    options:
+      heading_level: 3
+
 ## Coupling quality factor
 
 ::: mkidtools.em.coupling
