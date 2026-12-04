@@ -171,3 +171,15 @@ def test_lekid_double_meander_validation():
         shapes.lekid(double_meander=True, inductor_layer="ind", overlap=3e-6)
     with pytest.raises(ValueError, match="strand_gap"):
         shapes.lekid(double_meander=True, strand_gap=0.0)
+    with pytest.raises(ValueError, match="leg_length"):
+        shapes.lekid(leg_length=40e-6)
+    with pytest.raises(ValueError, match="leg_length"):
+        shapes.lekid(double_meander=True, leg_length=200e-6)
+    # a compact inductor, centred under the capacitor
+    lay = shapes.lekid(double_meander=True, n_legs=8, leg_length=36e-6, strand_gap=1e-6)
+    xs = np.concatenate([p[:, 0] for p in lay.polygons("metal")])
+    y_bus = lay.markers["island"][1] - 3e-6
+    ind = [p for p in lay.polygons("metal") if p[:, 1].max() <= y_bus + 1e-12 and p[:, 1].min() > 0]
+    x_ind = np.concatenate([p[:, 0] for p in ind])
+    assert x_ind.min() == pytest.approx(59e-6) and x_ind.max() == pytest.approx(95e-6)
+    assert xs.min() < x_ind.min()

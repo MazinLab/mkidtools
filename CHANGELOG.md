@@ -66,8 +66,21 @@ unchanged, so code written for the internal package needs only the import name c
   f_r within 0.2 % of Sonnet after both are extrapolated to zero cell size (first family).
   `tools/export_em_validation_cases.py` writes GDS files and
   predictions for further comparisons. `shapes.lekid(double_meander=True)` draws the inductor as a doubled
-  (bifilar) meander below a bus cut between its terminals, as in many array designs. Quasiparticle trapping in
-  hybrid resonators follows.
+  (bifilar) meander below a bus cut between its terminals, as in many array designs.
+- Quasiparticle trapping in hybrid resonators (`em.TrappingPulseMap`, `em.FilmTransport`, `em.trapping_rates`):
+  quasiparticles in the high-gap and the low-gap film diffuse and are lost in their own film; at contacts (overlaps,
+  optionally only through a via layer, so that air bridges pass nothing, or edges of films drawn side by side) they
+  cross one way into the low-gap film with a downconversion gain g (warned outside 1 ≤ g ≤ Δ_H/Δ_L, or for g > 1 when
+  Δ_H < 3Δ_L), and an interface transmission velocity. In overlaps each film responds with its share of the parallel
+  current. The non-symmetric rate matrix's adjoint exponential is computed by shift-and-invert Arnoldi, so pulses,
+  snapshots, filter amplitudes and histograms are available for every absorption point (≈0.2–0.5 s per map);
+  `trapped_quasiparticles` gives the yield of the trap per quasiparticle created in each cell. Checked against the
+  analytic trapping probability of a strip, quasiparticle conservation at g = 1, a dense forward exponential, the
+  transfer rate in an overlap, and the single-film pulse map. Pulse-map outputs (`mean_pulse`, `apply_filter`,
+  `filtered_amplitude`, `amplitude_histogram`) can count per photon (`photon_energy=`). `Raster.mask` evaluates a
+  layer expression on a raster. `shapes.lekid(double_meander=True, leg_length=...)` draws a compact, centred
+  doubled meander (a long one of a high-L_s film is electrically long: its current varies along it). Tutorial 08,
+  section 8.
 
 ### Changes relative to the internal predecessor
 

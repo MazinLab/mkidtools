@@ -11,8 +11,9 @@ conductor classification (:mod:`~mkidtools.em.grid`); parametric test layouts
 method-of-moments capacitance (:mod:`~mkidtools.em.electrostatics`); the magnetic inductance and
 currents on all metal (:mod:`~mkidtools.em.magnetostatics`); the mode solver
 (:mod:`~mkidtools.em.mode`); the response to quasiparticles and pulse shapes versus absorption
-position (:mod:`~mkidtools.em.response`, :mod:`~mkidtools.em.diffusion`); and the coupling quality
-factor to a feedline (:mod:`~mkidtools.em.coupling`).
+position (:mod:`~mkidtools.em.response`, :mod:`~mkidtools.em.diffusion`), including trapping in
+hybrid resonators (:mod:`~mkidtools.em.trapping`); and the coupling quality factor to a feedline
+(:mod:`~mkidtools.em.coupling`).
 
 Example
 -------
@@ -58,6 +59,7 @@ from mkidtools.em.mode import (
     solve_layout,
 )
 from mkidtools.em.response import FilmResponse, ResponseMap, response_map
+from mkidtools.em.trapping import FilmTransport, TrappingPulseMap, trapping_rates
 
 __all__ = [
     "CapacitanceSolver",
@@ -68,6 +70,7 @@ __all__ = [
     "Extrapolation",
     "FeedlineCrossSection",
     "FilmResponse",
+    "FilmTransport",
     "GeometryError",
     "GeometryWarning",
     "Grid",
@@ -84,6 +87,7 @@ __all__ = [
     "Regions",
     "ResponseMap",
     "Substrate",
+    "TrappingPulseMap",
     "classify",
     "connected_components",
     "corner_contacts",
@@ -101,4 +105,5 @@ __all__ = [
     "shapes",
     "solve_layout",
     "terminal_inductance",
+    "trapping_rates",
 ]

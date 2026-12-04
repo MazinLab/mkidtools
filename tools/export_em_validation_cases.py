@@ -59,10 +59,11 @@ CASES = {
         "note": "a 4 µm ground strip closes the cutout between the coupling bar and the feedline",
     },
     "lekid_double": {
-        "shape": {"double_meander": True, "n_legs": 5, "strand_gap": 1 * UM},
+        "shape": {"double_meander": True, "n_legs": 8, "leg_length": 36 * UM, "strand_gap": 1 * UM,
+                  "n_fingers": 44},
         "films": [{"10 pH/sq": {"metal": 10.0}}],
-        "note": "doubled (bifilar) meander, strands 1 µm apart, below a bus cut between its "
-                "terminals",
+        "note": "compact doubled (bifilar) meander, 8 pairs of 36 µm legs with strands 1 µm apart, "
+                "below a bus cut between its terminals; 44-finger capacitor",
     },
     "lekid_hybrid": {
         "shape": {"inductor_layer": "ind", "overlap": 2 * UM},

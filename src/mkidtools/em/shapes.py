@@ -301,6 +301,7 @@ def lekid(
     closing_width: float = 4e-6,
     double_meander: bool = False,
     strand_gap: float | None = None,
+    leg_length: float | None = None,
 ) -> Layout:
     """A lumped-element resonator capacitively coupled to a CPW feedline.
 
@@ -364,6 +365,11 @@ def lekid(
         between neighbouring pairs.
     strand_gap : float, optional
         Gap between the two strands of a doubled meander [m]; default ``line_gap``.
+    leg_length : float, optional
+        Length of the legs of a doubled meander, centred under the capacitor [m]; default the
+        full space between the buses. Array designs use compact inductors (tens of µm): a long
+        doubled meander of a high-L_s film is electrically long, and its current then varies
+        along it (it behaves as a shorted two-wire line).
 
     Returns
     -------
@@ -387,6 +393,8 @@ def lekid(
     hybrid = inductor_layer is not None and inductor_layer != layer
     if overlap < 0 or (overlap > 0 and not hybrid):
         raise ValueError("overlap needs a separate inductor_layer and must be non-negative")
+    if leg_length is not None and not double_meander:
+        raise ValueError("leg_length applies to a doubled meander (double_meander=True)")
     lw, lg = line_width, line_gap
     x1 = margin + bus_width                      # inner edge of the left bus
     w_in = finger_length + finger_gap            # space between the buses
@@ -410,6 +418,14 @@ def lekid(
             raise ValueError("overlap must not exceed line_gap with double_meander")
         pair_pitch = 2 * lw + sg + lg
         y_bus0 = margin + lg + (n_legs - 1) * pair_pitch + 2 * lw + sg   # bottom bus, lower edge
+        if leg_length is not None:
+            _positive(leg_length=leg_length)
+            if leg_length > xb - xa:
+                raise ValueError("leg_length exceeds the space between the buses")
+            if leg_length < 2 * (2 * lw + sg) + lw:
+                raise ValueError("leg_length is too short for the turns of the doubled meander")
+            xa = 0.5 * (x1 + x2) - 0.5 * leg_length
+            xb = xa + leg_length
         legs, split_lo, split_hi, _ = _bifilar_meander(xa, y_bus0, n_legs, xb - xa, lw, sg, lg, lg)
         # bus along the bottom of the capacitor, cut between the two terminals
         metal.append(rectangle(x1, y_bus0, split_lo, y_bus0 + bus_width))

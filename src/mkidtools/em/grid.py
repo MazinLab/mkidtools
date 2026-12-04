@@ -397,6 +397,26 @@ class Raster:
         """Cells assigned to some material."""
         return self.material >= 0
 
+    def mask(self, expression: str, threshold: float = 0.5) -> NDArray[np.bool_]:
+        """Cells where a layer expression holds, each layer counting where it covers at least
+        ``threshold`` of the cell.
+
+        Parameters
+        ----------
+        expression : str
+            Layer names combined with ``&``, ``|``, ``-``, ``^``, ``~`` and parentheses, as in
+            :class:`~mkidtools.em.layout.MaterialMap` (e.g. ``"via"`` or ``"metal & ind"``).
+        threshold : float, optional
+            Covered fraction above which a layer counts as present.
+        """
+        from mkidtools.em.layout import _compile_expression
+
+        fn, used = _compile_expression(expression)
+        missing = used - set(self.coverage)
+        if missing:
+            raise GeometryError(f"layers {sorted(missing)} are not in the raster")
+        return np.asarray(fn({k: v >= threshold for k, v in self.coverage.items()}), dtype=bool)
+
     def sheet_inductance(self) -> NDArray[np.float64]:
         """Sheet kinetic inductance of every cell [H per square] (NaN where there is no metal)."""
         ls = np.array([m.L_s for m in self.materials] + [np.nan])
