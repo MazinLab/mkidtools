@@ -8,13 +8,11 @@ resonance frequencies, and designing resonators. Its outputs are the resonance f
 kinetic-inductance fraction of each material, and the coupling quality factor.
 
 !!! note "Status"
-    The solver is being added in stages. This release contains the CPW line models, the geometry layer, and the
-    kinetic-inductance mode solver: resonance frequency, current density, kinetic-inductance fraction per material,
-    and sheet inductance inferred from a measured frequency. The magnetic (geometric) inductance, response and pulse
-    maps versus photon absorption position, and the coupling quality factor follow in later releases; see the
-    [changelog](../changelog.md). Until the magnetic inductance is added, all inductance is kinetic, which is a good
-    approximation for high-kinetic-inductance films (α ≳ 0.9) and overestimates the frequency by about
-    $\tfrac12 L_\mathrm{geo}/L_k$ otherwise.
+    The solver is being added in stages. This release contains the CPW line models, the geometry layer, the mode
+    solver (resonance frequency, current density, kinetic-inductance fraction per material, sheet inductance inferred
+    from a measured frequency) and the magnetic (geometric) inductance, including the kinetic inductance of the
+    ground plane. Response and pulse maps versus photon absorption position, and the coupling quality factor, follow
+    in later releases; see the [changelog](../changelog.md).
 
 ## Which model to use
 
@@ -23,6 +21,7 @@ kinetic-inductance fraction of each material, and the coupling quality factor.
 | Straight CPW, perfect screening | `cpw_capacitance_per_length`, `cpw_geometric_inductance_per_length` | $C'$, $L'_\mathrm{geo}$ (finite ground planes, finite or metal-backed substrate) | microseconds |
 | Straight CPW or any set of parallel coplanar strips with kinetic inductance | `cpw_inductance_per_length`, `thin_film_line_inductance` | $L'$, its kinetic and magnetic parts, current distribution $K(x)$, for any Pearl length | ~10 ms |
 | Arbitrary planar layout, kinetic inductance only | `em.solve_layout`, `em.ModeSolver` | $f_r$, $K(x,y)$, kinetic $\alpha$ per material, $L_s$ from a measured $f_r$ | ~3 s for a 250 µm resonator at $h$ = 1 and 0.5 µm; ~1 s per $L_s$ change |
+| Arbitrary planar layout with geometric inductance | `em.solve_layout(..., magnetics="first-order")` | as above, plus $L_\mathrm{geo}$, ground-plane kinetic inductance, the full $\alpha$ and the active $\alpha$ of hybrids, currents on all metal | about 1 s more at $h$ = 0.5 µm |
 
 ## The physical model
 
@@ -214,6 +213,82 @@ $h$ = 1 and 0.5 µm give 7.320 GHz and $h$ = 0.5 and 0.25 µm give 7.310 GHz, wh
     Choose the window so that the ground extends several resonator-to-ground gaps beyond the resonator, and check by
     enlarging it.
 
+## Magnetic inductance
+
+**Currents on all metal.** With `magnetics=` the solver also finds the currents in the ground plane and the feedline.
+For the mode's charges on every conductor, the physical sheet current minimises the inductive energy
+
+$$
+\tilde U = \sum_f L_{k,f} I_f^2 + \sum_{f,f'} I_f M_{ff'} I_{f'}
+$$
+
+over all currents whose divergence supplies the charges (`em.InductanceSolver`). $L_{k,f}$ is the kinetic
+inductance of a face, so the ground plane's kinetic inductance is included. $M$ is the free-space partial inductance of
+the face elements: the same cell integral of $1/r$ as the capacitance, scaled by $\mu_0/4\pi$ and the aspect ratio
+of the element, and applied by FFT on the staggered face grids. The substrate is non-magnetic, so it does not change
+$M$. The current is split as $I = I_0 + C^\mathsf{T}g$:
+
+- **Particular part.** $I_0$ is the kinetic-only current on all metal that carries the charges. For the island this
+  is the current of the kinetic-inductance mode; for the ground it is the charging current around the cutout.
+- **Divergence-free part.** $C^\mathsf{T}g$ comes from a stream function $g$ on the grid nodes (cell corners). Nodes
+  joined by a face that cannot carry current (vacuum, a metal edge, the window edge) share one value: the exterior has
+  $g = 0$, and every hole in the metal gets one free value. Its stationarity is the zero-fluxoid condition for a
+  superconducting loop cooled in zero field.
+
+Minimising over $g$ is a symmetric positive-definite system,
+$C(L_k + M)C^\mathsf{T}g = -C(L_k + M)I_0$, solved by conjugate gradients. The preconditioner is a sparse
+factorisation of the kinetic part plus $M$'s self term. It takes 14 iterations at 10 pH/sq and about 30 at 1 pH/sq
+(Pearl length 1.6 µm), so at $h$ = 0.5 µm the magnetics add about 1 s to a 250 µm resonator. Discrete
+div·curl = 0 makes the split exact.
+
+**Frequency and α.** With the charges of the kinetic-only mode, $\omega^2 = \phi^\mathsf{T}C\phi/\tilde U$
+(`magnetics="first-order"`). That is a variational upper bound, with an error second order in how the charges
+redistribute, and for a uniform line it is exact. `magnetics="self-consistent"` iterates: the island's inductive EMF
+gives a new potential, whose charges give new currents, until $\omega^2$ is stationary (fundamental mode only). The
+ground is treated as an electrical equipotential throughout, while its currents count in $\tilde U$. That
+approximation limits the self-consistent result to about $10^{-5}$ for a shorted line, so `"first-order"` is the
+recommended setting. The two agree to $10^{-5}$ for the resonators tested. The kinetic-inductance fraction of
+material $m$ is $\alpha_m = E_m/\tilde U$, and the geometric fraction is $1 - \sum_m\alpha_m$. The identity
+$\alpha_m = -2\,\partial\ln f/\partial\ln L_{s,m}$ holds exactly for the first-order estimate when one material
+changes (the envelope theorem), and to $2\times10^{-4}$ for the self-consistent one on a hybrid resonator.
+
+**Charging current (Darwin term).** The longitudinal part of the current drives displacement currents in the vacuum
+and the substrate, which reduce its magnetic energy to $\gamma = (1 + \varepsilon_r^2)/(1 + \varepsilon_r)^2$ times
+the free-space value. That part is fixed by the charges, so the correction is a constant, $(\gamma - 1)E_L$ with
+$E_L = -(\mu_0/4\pi)\sum_{ij}q_iq_j|r_i - r_j|$. For interdigitated-capacitor resonators it is about
+$3\times10^{-7}$ of $\tilde U$; it can matter for pad-like electrodes.
+
+**Ground rings.** Whether the ground can carry a net current around the resonator is a question of topology. When
+the cutout opens into the feedline's slot, as in strongly coupled designs (the default of `shapes.lekid`), the
+cutout belongs to the exterior and no circulation is possible. When the ground encloses the resonator
+(`shapes.lekid(closed_cutout=True)`), the cutout is a hole. The ring then carries a circulating current fixed by zero
+fluxoid: about 5 % of the inductor current for the default resonator at 10 pH/sq. The two sides of the ring carry
+equal and opposite currents, and the fluxoid around the hole vanishes to $10^{-11}$. Its effect on $\alpha$ is small
+there (6×10⁻⁴), because the meander's alternating legs thread little net flux through the ring and a 10 pH/sq ring
+screens weakly. It grows for grounds with a short Pearl length. Trapped flux, which would change the fluxoid, is not
+modelled.
+
+**Window edges.** By default every conductor is made neutral: the small net charge of the ground (from field lines
+escaping past a truncated ground plane) and the feedline's coupling charge are removed uniformly, and window edges
+are ordinary metal edges. `InductanceSolver(window_exchange=True)` instead lets metal at the window edge exchange
+current with an ideal reservoir. That is wrong for metal that simply ends there, because return currents can
+short-circuit outside the window at no inductive cost.
+
+**Validation.** The test suite checks:
+
+- **Quarter-wave CPW resonator** with ground kinetic inductance and screening, against the 1-D thin-film line
+  $L' = L'_k + L'_\mathrm{geo}$. The agreement after Richardson is 0.13 % at 10 pH/sq ($\alpha$ = 0.68) and 0.3 % at
+  1 pH/sq ($\alpha$ = 0.23).
+- **Long strip with uniform current** against the zero-thickness formula $(\mu_0\ell/2\pi)(\ln(2\ell/w) + 1/2)$:
+  0.4 %, 0.16 % and 0.09 % at $h$ = 1, 0.5 and 0.25 µm.
+- **Closed ground ring:** zero fluxoid and a balanced circulating current.
+- **Charge dipole:** the analytic Darwin energy.
+- **Energy split** between two materials in series.
+- **Hellmann–Feynman** identities above.
+
+For the default lumped-element resonator of `shapes.lekid` at 10 pH/sq, the geometric inductance is 9 % of the
+kinetic and lowers the frequency by 4 %.
+
 ## Kinetic-inductance fractions
 
 Let the mode's branch currents be $I$, its inductive energy $U_L = I^\mathsf{T}(L_k + M)I$ (kinetic plus magnetic) and
@@ -226,8 +301,9 @@ $$
 
 The second equality follows from the Hellmann–Feynman theorem applied to the generalized eigenproblem of the
 resonance. It holds exactly with the magnetic inductance included, because $M$ does not depend on $L_s$. The total
-fraction is $\alpha = \sum_m\alpha_m$, and $1 - \alpha$ is the geometric fraction. In a hybrid resonator, the
-**active** fraction is $\alpha_m$ of the low-gap material alone. Quasiparticles in that material change its $L_s$,
+fraction is $\alpha = \sum_m\alpha_m$, and $1 - \alpha$ is the geometric fraction. With magnetics the sum runs over
+every material that carries current, the ground's included. In a hybrid resonator, the **active** fraction is
+$\alpha_m$ of the low-gap material alone. Quasiparticles in that material change its $L_s$,
 while the high-gap metal only dilutes the response. On the grid, a face between cells of different materials carries
 the two half-cells in series, $G = \ell/(L_a d_a/2 + L_b d_b/2)$, and its kinetic energy splits between the materials
 in proportion to $L_a d_a$ and $L_b d_b$.
@@ -275,8 +351,10 @@ does.
 - The grid is uniform. Resonator edges must fall on grid lines; layouts drawn off-lattice need a finer grid or
   snapping, with the frequency shift that snapping implies.
 - Fields are quasi-static to Darwin order: radiation and box modes are not modelled.
-- Not yet included: magnetic (geometric) inductance and ground-plane kinetic inductance; finite substrate thickness
-  and the sample box (the substrate is semi-infinite); film thickness in the capacitance (sidewall fringing).
+- Not yet included: finite substrate thickness and the sample box (the substrate is semi-infinite and the magnetic
+  field unbounded); film thickness in the capacitance (sidewall fringing).
+- With magnetics, the ground is an electrical equipotential: its currents and their energy are included, but not the
+  small potential differences they produce along it.
 
 ## In the code
 
@@ -288,6 +366,7 @@ does.
 | `mkidtools.em.shapes` | Parametric layouts: strip, plate, washer, CPW line, quarter-wave CPW resonator, lumped-element resonator (single-material or hybrid) |
 | `mkidtools.em.kinetic` | `kinetic_operator` (finite-volume stiffness $K$), `terminal_inductance` (squares between two terminals) |
 | `mkidtools.em.electrostatics` | `Substrate`, `CapacitanceSolver` (FFT method of moments) |
+| `mkidtools.em.magnetostatics` | `InductanceSolver` (energy-minimising currents on all metal, partial inductances by FFT, Darwin term), `CurrentSolution` |
 | `mkidtools.em.mode` | `ModeSolver`, `ModeResult`, `solve_layout`, `infer_sheet_inductance`, `richardson` |
 | `mkidtools.em._kernels` | Cell integral of 1/r (exact near, multipole far) and the preconditioner symbol |
 | `mkidtools.em._ops` | FFT convolution and preconditioned conjugate gradients behind the backend boundary (multithreaded FFTs; a GPU backend can replace this module) |

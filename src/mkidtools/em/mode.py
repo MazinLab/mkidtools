@@ -7,8 +7,18 @@ generalized eigenproblem
     K φ = ω² C φ,
 
 with ``K`` the kinetic stiffness (:mod:`mkidtools.em.kinetic`) and ``C`` the island's Maxwell
-capacitance matrix, applied implicitly. Magnetic (geometric) inductance is not included yet: all
-inductance is kinetic, so the kinetic-inductance fractions of the materials sum to one.
+capacitance matrix, applied implicitly. This gives the kinetic-inductance-only mode.
+
+Magnetic inductance (``magnetics=``): for the mode's charges on island, ground and feedline,
+:class:`~mkidtools.em.magnetostatics.InductanceSolver` finds the current on all metal that
+minimises the kinetic plus magnetic energy ``Ũ`` (ground-plane kinetic inductance included). Then
+
+- ``"first-order"``: ``ω² = φᵀCφ/Ũ`` with the charges of the kinetic-only mode. This is a
+  variational upper bound, with an error second order in how the charges redistribute;
+- ``"self-consistent"``: the island's inductive EMF gives an updated potential, whose charges give
+  updated currents, until ω² is stationary (inverse iteration on the full problem; fundamental mode
+  only). The ground is treated as an electrical equipotential throughout; its currents count in
+  the inductive energy.
 
 Algorithm
 ---------
@@ -42,6 +52,8 @@ from mkidtools.em.errors import ConvergenceError
 from mkidtools.em.grid import Lattice, Regions, classify, detect_lattice, rasterize
 from mkidtools.em.kinetic import KineticOperator, kinetic_operator
 from mkidtools.em.layout import Layout, MaterialMap
+
+_DEFAULT = object()   # "use the solver's setting"
 
 __all__ = [
     "Extrapolation",
@@ -78,14 +90,24 @@ class ModeResult:
     L_s : ndarray
         Sheet inductance of each material used [H per square].
     kinetic_energy : dict of str to float
-        Fraction of the kinetic energy carried by each material.
+        Fraction of the kinetic energy carried by each material (sums to one).
     alpha : dict of str to float
-        Kinetic-inductance fraction of each material, ``E_m/U_L`` (equal to ``kinetic_energy``
-        while magnetic inductance is not modelled).
+        Kinetic-inductance fraction of each material, ``E_m/U_L``: its kinetic energy over the
+        total inductive energy. Equal to ``−2 ∂ln f_r/∂ln L_s,m``. With magnetics, the ground's
+        material is included (ground-plane kinetic inductance) and the fractions sum to
+        ``1 − magnetic_fraction``.
+    magnetic_fraction : float
+        Geometric (magnetic) share of the inductive energy, ``1 − Σα`` (0 without magnetics).
+    magnetics : str or None
+        ``None``, ``"first-order"`` or ``"self-consistent"``.
+    f_r_kinetic : float
+        Frequency of the kinetic-inductance-only mode [Hz].
     Q_ref : float
         Reference charge ``Σ|q|/2`` [C] (the electrode charge of a two-electrode resonator).
     C_eff, L_eff : float
         ``Q_ref²/c`` [F] and ``1/(ω²C_eff)`` [H], so that ``f_r = 1/(2π√(L_eff C_eff))``.
+    L_geo : float
+        Geometric part of ``L_eff`` [H].
     N_sq : dict of str to float
         Effective squares of each material, ``α_m L_eff/L_s,m``.
     crowding : dict of str to float
@@ -113,9 +135,13 @@ class ModeResult:
     L_s: NDArray[np.float64]
     kinetic_energy: dict[str, float]
     alpha: dict[str, float]
+    magnetic_fraction: float
+    magnetics: str | None
+    f_r_kinetic: float
     Q_ref: float
     C_eff: float
     L_eff: float
+    L_geo: float
     N_sq: dict[str, float]
     crowding: dict[str, float]
     residual: float
@@ -124,6 +150,8 @@ class ModeResult:
     regions: Regions = field(repr=False)
     _solver: ModeSolver = field(repr=False)
     _kin: KineticOperator = field(repr=False)
+    _cell_energy: NDArray = field(repr=False)
+    _faces: tuple[NDArray, NDArray] | None = field(default=None, repr=False)
 
     @property
     def h(self) -> float:
@@ -138,7 +166,11 @@ class ModeResult:
         return out
 
     def current_density(self, *, per_reference_current: bool = True) -> tuple[NDArray, NDArray]:
-        """Cell-centred sheet current density ``(Kx, Ky)``, NaN off the island.
+        """Cell-centred sheet current density ``(Kx, Ky)``.
+
+        Without magnetics this is the island's kinetic current (NaN off the island); with
+        magnetics, the energy-minimising current on all metal, ground and feedline included (NaN
+        off the metal).
 
         Parameters
         ----------
@@ -148,10 +180,21 @@ class ModeResult:
             for the normalised potential.
         """
         omega = np.sqrt(self.omega2)
-        Kx, Ky = self._kin.current_density(self.phi, omega)
-        if per_reference_current:
-            iref = omega * self.Q_ref
-            Kx, Ky = Kx / iref, Ky / iref
+        if self._faces is None:
+            Kx, Ky = self._kin.current_density(self.phi, omega)
+            if per_reference_current:
+                iref = omega * self.Q_ref
+                Kx, Ky = Kx / iref, Ky / iref
+            return Kx, Ky
+        g = self.regions.grid
+        Ix, Iy = self._faces                       # unit-ω currents, I_phys = ω·I
+        Kx = 0.5 * (Ix[:, :-1] + Ix[:, 1:]) / g.hy
+        Ky = 0.5 * (Iy[:-1, :] + Iy[1:, :]) / g.hx
+        scale = 1.0 / self.Q_ref if per_reference_current else omega
+        off = ~self.regions.conductors
+        Kx, Ky = Kx * scale, Ky * scale
+        Kx[off] = np.nan
+        Ky[off] = np.nan
         return Kx, Ky
 
     def current_magnitude(self, *, per_reference_current: bool = True) -> NDArray[np.float64]:
@@ -160,11 +203,14 @@ class ModeResult:
         return np.hypot(Kx, Ky)
 
     def kinetic_energy_density(self) -> NDArray[np.float64]:
-        """Kinetic energy per unit area of each island cell, normalised to integrate to 1 [1/m²]."""
-        e = self._kin.node_energy(self.phi)
-        out = np.full(self.regions.grid.shape, np.nan)
-        out[self.regions.island] = e / (e.sum() * self.regions.grid.cell_area)
-        return out
+        """Kinetic energy per unit area of each metal cell, normalised to integrate to 1 [1/m²].
+
+        Island cells only without magnetics; all metal with magnetics. NaN elsewhere.
+        """
+        e = self._cell_energy
+        out = e / (e.sum() * self.regions.grid.cell_area)
+        mask = self.regions.island if self._faces is None else self.regions.conductors
+        return np.where(mask, out, np.nan)
 
     def with_sheet_inductance(
         self, L_s: Mapping[str, float], *, tol: float | None = None
@@ -184,16 +230,19 @@ class ModeResult:
 
         Notes
         -----
-        The capacitance does not depend on L_s, so the new mode is first sought by Rayleigh–Ritz
-        in the subspace of the original solve, and the residual is checked without any
-        method-of-moments solve. Only if that fails does the solver iterate further.
+        The capacitance does not depend on L_s, so the new kinetic-inductance mode is first sought
+        by Rayleigh–Ritz in the subspace of the original solve, and the residual is checked
+        without any method-of-moments solve. Only if that fails does the solver iterate further.
+        With magnetics, the currents are then solved again (and, if self-consistent, iterated).
         """
         new = self.L_s.copy()
         for name, value in L_s.items():
             if name not in self.material_names:
                 raise KeyError(f"no material named {name!r}")
             new[self.material_names.index(name)] = float(value)
-        res = self._solver.solve(n_modes=self.mode_index + 1, L_s=new, tol=tol)
+        res = self._solver.solve(
+            n_modes=self.mode_index + 1, L_s=new, tol=tol, magnetics=self.magnetics
+        )
         return res[self.mode_index]
 
 
@@ -206,13 +255,30 @@ class ModeSolver:
         From :func:`~mkidtools.em.grid.classify`.
     substrate : Substrate
         The dielectric.
+    magnetics : {None, "first-order", "self-consistent"}, optional
+        Default for :meth:`solve`.
+    darwin : bool, optional
+        Include the magnetic energy of the charging currents' displacement current (γ factor).
     workers : int, optional
         FFT threads.
     """
 
-    def __init__(self, regions: Regions, substrate: Substrate, *, workers: int | None = None):
+    def __init__(
+        self,
+        regions: Regions,
+        substrate: Substrate,
+        *,
+        magnetics: str | None = None,
+        darwin: bool = True,
+        workers: int | None = None,
+    ):
+        _check_magnetics(magnetics)
         self.regions = regions
         self.substrate = substrate
+        self.magnetics = magnetics
+        self.darwin = darwin
+        self.workers = workers
+        self._ind = None
         self.cap = CapacitanceSolver(regions, substrate, workers=workers)
         self.material_names = regions.raster.material_names
         self.L_s0 = np.array([m.L_s for m in regions.raster.materials], dtype=float)
@@ -235,6 +301,43 @@ class ModeSolver:
                 self._kin_cache.pop(next(iter(self._kin_cache)))
             self._kin_cache[key] = kinetic_operator(self.regions, L_s)
         return self._kin_cache[key]
+
+    def _inductance(self, L_s: NDArray):
+        from mkidtools.em.magnetostatics import InductanceSolver
+
+        if self._ind is None:
+            self._ind = InductanceSolver(
+                self.regions, self.substrate, L_s, darwin=self.darwin, workers=self.workers
+            )
+        elif not np.array_equal(self._ind.L_s, L_s):
+            self._ind.set_sheet_inductance(L_s)
+        return self._ind
+
+    @staticmethod
+    def _face_values(ex: NDArray, ey: NDArray, axis: NDArray, fj: NDArray, fi: NDArray) -> NDArray:
+        out = np.empty(axis.size)
+        xm = axis == 0
+        out[xm] = ex[fj[xm], fi[xm]]
+        out[~xm] = ey[fj[~xm], fi[~xm]]
+        return out
+
+    def _potential_from_emf(self, kin: KineticOperator, cur) -> NDArray:
+        """Island potential whose drops best match the inductive EMF across the island's faces.
+
+        Weighted least squares with the face conductances, ``K ψ = Σ_f (e_f/L_f)(e_a − e_b)``,
+        which is exact when the EMF is a gradient on the island.
+        """
+        ex, ey = cur.emf_x, cur.emf_y
+        e = self._face_values(ex, ey, kin.f_axis, kin.f_j, kin.f_i)
+        G = 1.0 / (kin.f_ha + kin.f_hb)
+        rhs = np.zeros(kin.n)
+        np.add.at(rhs, kin.fa, G * e)
+        np.add.at(rhs, kin.fb, -G * e)
+        if kin.ca.size:
+            ec = self._face_values(ex, ey, kin.c_axis, kin.c_j, kin.c_i)
+            # drop from the island cell to the ground: along +axis when the ground is on the + side
+            np.add.at(rhs, kin.ca, kin.c_sign * ec / kin.c_h)
+        return kin.solve(kin.neutralise(rhs))
 
     def _apply_C(self, X: NDArray, sigma0: NDArray | None, rtol: float):
         """Charges ``CX`` [C] and surface charge densities for each column of X (potentials)."""
@@ -308,6 +411,9 @@ class ModeSolver:
         tol: float | None = None,
         max_iter: int = 60,
         seed: int = 0,
+        magnetics: str | None | object = _DEFAULT,
+        sc_tol: float = 1e-9,
+        sc_max_iter: int = 30,
     ) -> list[ModeResult]:
         """Lowest ``n_modes`` resonant modes.
 
@@ -323,6 +429,13 @@ class ModeSolver:
             Maximum outer iterations.
         seed : int, optional
             Seed of the random starting block.
+        magnetics : {None, "first-order", "self-consistent"}, optional
+            Include the magnetic inductance (default: the solver's setting). Self-consistent
+            iteration applies to the fundamental; higher modes get the first-order estimate.
+        sc_tol : float, optional
+            Relative change of ω² that ends the self-consistent iteration.
+        sc_max_iter : int, optional
+            Maximum self-consistent iterations.
 
         Returns
         -------
@@ -334,6 +447,9 @@ class ModeSolver:
         ConvergenceError
             If the eigen-residual does not reach ``tol`` within ``max_iter`` iterations.
         """
+        if magnetics is _DEFAULT:
+            magnetics = self.magnetics
+        _check_magnetics(magnetics)
         if tol is not None:
             self.tol = float(tol)
         tol = self.tol
@@ -384,35 +500,86 @@ class ModeSolver:
         # single material's L_s, and earlier blocks (computed with looser CG tolerances) would
         # only degrade the charges of the Ritz vectors
         self._basis = (X, CX, sX)
+        results = []
+        for i in range(n_modes):
+            x, cx, sx, lam_i = X[:, i], CX[:, i], sX[i], float(lam[i])
+            s_ = 1.0 / np.max(np.abs(x))
+            if x[np.argmax(np.abs(x))] < 0:
+                s_ = -s_
+            x, cx, sx = x * s_, cx * s_, sx * s_
+            cur = None
+            f_kin = float(np.sqrt(lam_i) / (2 * np.pi))
+            if magnetics is not None:
+                ind = self._inductance(L_s)
+                cur = ind.currents(sx * self.cap.cell_area)
+                lam_i = float(x @ cx) / cur.total
+                if magnetics == "self-consistent" and i == 0:
+                    x, cx, sx, cur, lam_i = self._self_consistent(
+                        kin, ind, x, cx, sx, cur, lam_i, sc_tol, sc_max_iter
+                    )
+            results.append(
+                self._result(kin, L_s, lam_i, x, cx, sx, float(r[i]), it, i, cur, magnetics, f_kin)
+            )
         self.last_solve_time = time.perf_counter() - t0
-        return [
-            self._result(kin, L_s, lam[i], X[:, i], CX[:, i], sX[i], float(r[i]), it, i)
-            for i in range(n_modes)
-        ]
+        return results
 
-    def _result(self, kin, L_s, lam, x, cx, sx, res, it, idx) -> ModeResult:
-        s = 1.0 / np.max(np.abs(x))
-        if x[np.argmax(np.abs(x))] < 0:
-            s = -s
-        phi, q, sigma = x * s, cx * s, sx * s
+    def _self_consistent(self, kin, ind, x, cx, sx, cur, lam, sc_tol, sc_max_iter):
+        """Inverse iteration on the full (kinetic + magnetic) problem, from the given mode."""
+        A = self.cap.cell_area
+        for _ in range(sc_max_iter):
+            psi = self._project(self._potential_from_emf(kin, cur)[:, None])[:, 0]
+            s_ = np.max(np.abs(x)) / np.max(np.abs(psi))
+            if psi @ x < 0:
+                s_ = -s_
+            psi = psi * s_
+            CY, SY = self._apply_C(psi[:, None], sx[None], rtol=1e-9)
+            cur = ind.currents(SY[0] * A, g0=ind.last_g)
+            lam_new = float(psi @ CY[:, 0]) / cur.total
+            x, cx, sx = psi, CY[:, 0], SY[0]
+            done = abs(lam_new - lam) <= sc_tol * lam
+            lam = lam_new
+            if done:
+                return x, cx, sx, cur, lam
+        warnings.warn(
+            f"self-consistent magnetics did not settle to {sc_tol:g} in {sc_max_iter} iterations",
+            RuntimeWarning,
+            stacklevel=3,
+        )
+        return x, cx, sx, cur, lam
+
+    def _result(self, kin, L_s, lam, x, cx, sx, res, it, idx, cur, magnetics, f_kin) -> ModeResult:
+        phi, q, sigma = x, cx, sx
         c = float(phi @ q)
         A = self.cap.cell_area
         names = self.material_names
-        e = kin.node_energy(phi)
-        etot = e.sum()
-        frac, crowd, nsq = {}, {}, {}
         Q_ref = 0.5 * float(np.sum(np.abs(q)))
         C_eff = Q_ref**2 / c
+        if cur is None:
+            emap = np.zeros(self.regions.grid.shape)
+            emap[self.regions.island] = kin.node_energy(phi)
+            kin_m = np.bincount(kin.material, weights=emap[self.regions.island],
+                                minlength=len(names))
+            U = float(kin_m.sum())
+            mag_frac, faces = 0.0, None
+            mat = np.where(self.regions.island, self.regions.raster.material, -1)
+        else:
+            emap = self._ind.kinetic_energy_map(cur.Ix, cur.Iy)
+            kin_m = cur.kinetic
+            U = cur.total
+            mag_frac = (cur.magnetic + cur.darwin) / U
+            faces = (cur.Ix, cur.Iy)
+            mat = self._ind.mat
         L_eff = 1.0 / (lam * C_eff)
+        kin_tot = float(kin_m.sum())
+        frac, alpha, crowd, nsq = {}, {}, {}, {}
         for k, name in enumerate(names):
-            sel = kin.material == k
-            em_ = float(e[sel].sum())
-            frac[name] = em_ / etot
-            if sel.any() and em_ > 0:
-                crowd[name] = float(sel.sum() * np.sum(e[sel] ** 2) / em_**2)
-            else:
-                crowd[name] = float("nan")
-            nsq[name] = frac[name] * L_eff / L_s[k] if L_s[k] > 0 else float("nan")
+            sel = mat == k
+            em_ = float(kin_m[k])
+            frac[name] = em_ / kin_tot if kin_tot > 0 else float("nan")
+            alpha[name] = em_ / U
+            e = emap[sel]
+            crowd[name] = float(sel.sum() * np.sum(e**2) / em_**2) if em_ > 0 else float("nan")
+            nsq[name] = alpha[name] * L_eff / L_s[k] if L_s[k] > 0 else float("nan")
         return ModeResult(
             f_r=float(np.sqrt(lam) / (2 * np.pi)),
             omega2=float(lam),
@@ -425,10 +592,14 @@ class ModeSolver:
             material_names=names,
             L_s=np.array(L_s, dtype=float),
             kinetic_energy=frac,
-            alpha=dict(frac),
+            alpha=alpha,
+            magnetic_fraction=float(mag_frac),
+            magnetics=magnetics,
+            f_r_kinetic=f_kin,
             Q_ref=Q_ref,
             C_eff=C_eff,
             L_eff=L_eff,
+            L_geo=float(mag_frac * L_eff),
             N_sq=nsq,
             crowding=crowd,
             residual=res,
@@ -437,6 +608,15 @@ class ModeSolver:
             regions=self.regions,
             _solver=self,
             _kin=kin,
+            _cell_energy=emap,
+            _faces=faces,
+        )
+
+
+def _check_magnetics(magnetics) -> None:
+    if magnetics not in (None, "first-order", "self-consistent"):
+        raise ValueError(
+            f"magnetics must be None, 'first-order' or 'self-consistent', got {magnetics!r}"
         )
 
 
@@ -577,6 +757,7 @@ def solve_layout(
     n_modes: int = 1,
     allow_partial_island: bool = False,
     tol: float = 1e-7,
+    magnetics: str | None = None,
 ) -> list[ModeResult]:
     """Rasterise, classify and solve a layout in one call.
 
@@ -604,6 +785,8 @@ def solve_layout(
         See :func:`~mkidtools.em.grid.classify`.
     tol : float, optional
         Eigen-residual tolerance.
+    magnetics : {None, "first-order", "self-consistent"}, optional
+        Include the magnetic (geometric) inductance and the kinetic inductance of the ground.
 
     Returns
     -------
@@ -625,4 +808,4 @@ def solve_layout(
         feedline_layers=feedline_layers,
         allow_partial_island=allow_partial_island,
     )
-    return ModeSolver(regions, substrate).solve(n_modes, tol=tol)
+    return ModeSolver(regions, substrate, magnetics=magnetics).solve(n_modes, tol=tol)

@@ -108,3 +108,40 @@ def potential_precond_spectrum(
     k = np.sqrt(ky[:, None] ** 2 + kx[None, :] ** 2)
     k_floor = 2.0 * np.pi / max(padded_shape[0] * hy, padded_shape[1] * hx)
     return np.ascontiguousarray(2.0 * EPS0 * eps_eff * (k + k_floor))
+
+
+@lru_cache(maxsize=16)
+def inverse_distance_spectrum(
+    padded_shape: tuple[int, int], hx: float, hy: float, scale: float, workers: int
+) -> NDArray:
+    """Real ``rfft2`` spectrum of ``scale · ∫_cell dA′/|r − r′|`` sampled on a padded grid.
+
+    Used for the partial inductances of face elements, ``(μ₀/4π)(ℓ/w) ∫ dA′/|r − r′|``.
+    """
+    dj = signed_offsets(padded_shape[0])[:, None]
+    di = signed_offsets(padded_shape[1])[None, :]
+    k = scale * cell_inverse_distance(di * hx, dj * hy, hx, hy)
+    return np.ascontiguousarray(_fft.rfft2(k, workers=workers).real)
+
+
+@lru_cache(maxsize=8)
+def distance_spectrum(padded_shape: tuple[int, int], hx: float, hy: float, workers: int) -> NDArray:
+    """Real ``rfft2`` spectrum of the centre-to-centre distance ``|Δr|`` between cells.
+
+    The self term is the mean distance between two random points of one cell, which for a square
+    cell of side h is 0.5214·h (computed here by quadrature for rectangular cells).
+    """
+    dj = signed_offsets(padded_shape[0])[:, None]
+    di = signed_offsets(padded_shape[1])[None, :]
+    d = np.hypot(di * hx, dj * hy)
+    d[0, 0] = _mean_distance_in_cell(hx, hy)
+    return np.ascontiguousarray(_fft.rfft2(d, workers=workers).real)
+
+
+def _mean_distance_in_cell(hx: float, hy: float, n: int = 64) -> float:
+    """Mean distance between two independent uniform points of an hx × hy rectangle."""
+    # the difference of two uniform points has a triangular density on each axis
+    u = (np.arange(n) + 0.5) / n
+    dx, dy = hx * u[:, None], hy * u[None, :]
+    w = 4.0 * (1.0 - u[:, None]) * (1.0 - u[None, :]) / n**2
+    return float(np.sum(w * np.hypot(dx, dy)))

@@ -8,7 +8,8 @@ the capacitance. See ``docs/background/em-solver.md``.
 Modules: layouts and materials (:mod:`~mkidtools.em.layout`); grids, exact rasterisation and
 conductor classification (:mod:`~mkidtools.em.grid`); parametric test layouts
 (:mod:`~mkidtools.em.shapes`); the kinetic-inductance operator (:mod:`~mkidtools.em.kinetic`); the
-method-of-moments capacitance (:mod:`~mkidtools.em.electrostatics`); and the mode solver
+method-of-moments capacitance (:mod:`~mkidtools.em.electrostatics`); the magnetic inductance and
+currents on all metal (:mod:`~mkidtools.em.magnetostatics`); and the mode solver
 (:mod:`~mkidtools.em.mode`).
 
 Example
@@ -16,7 +17,8 @@ Example
 >>> from mkidtools import em
 >>> lay = em.shapes.lekid()
 >>> mats = em.MaterialMap.uniform(em.Material(10e-12), ["metal"])
->>> mode = em.solve_layout(lay, mats, em.Substrate(11.45), h=2e-6)[0]   # doctest: +SKIP
+>>> mode = em.solve_layout(lay, mats, em.Substrate(11.45), h=2e-6,
+...                        magnetics="first-order")[0]                    # doctest: +SKIP
 >>> mode.f_r, mode.alpha                                                  # doctest: +SKIP
 """
 
@@ -37,6 +39,7 @@ from mkidtools.em.grid import (
 )
 from mkidtools.em.kinetic import KineticOperator, kinetic_operator, terminal_inductance
 from mkidtools.em.layout import Layout, Material, MaterialMap
+from mkidtools.em.magnetostatics import CurrentSolution, InductanceSolver
 from mkidtools.em.mode import (
     Extrapolation,
     ModeResult,
@@ -50,10 +53,12 @@ __all__ = [
     "CapacitanceSolver",
     "ChargeSolution",
     "ConvergenceError",
+    "CurrentSolution",
     "Extrapolation",
     "GeometryError",
     "GeometryWarning",
     "Grid",
+    "InductanceSolver",
     "KineticOperator",
     "Lattice",
     "Layout",

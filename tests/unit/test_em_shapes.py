@@ -117,3 +117,21 @@ def test_lekid_validation():
     with pytest.raises(ValueError):
         shapes.lekid(margin=0.0)
     assert np.isfinite(shapes.lekid(n_legs=1).area("metal"))
+
+
+@pytest.mark.unit
+def test_lekid_closed_cutout_encloses_the_resonator():
+    mm = MaterialMap.uniform(Material(10e-12), ["metal"])
+    holes = {}
+    for closed in (False, True):
+        lay = shapes.lekid(closed_cutout=closed)
+        seeds = {"island_seed": lay.markers["island"], "feedline_seed": lay.markers["feedline"]}
+        reg = _regions(lay, mm, 2 * UM, **seeds)
+        lab, n = em.connected_components(~reg.conductors)
+        edge = np.zeros_like(lab, dtype=bool)
+        edge[0, :] = edge[-1, :] = edge[:, 0] = edge[:, -1] = True
+        holes[closed] = [c for c in range(1, n + 1) if not np.any(lab[edge] == c)]
+    assert len(holes[False]) == 0           # the cutout opens into the feedline's slot
+    assert len(holes[True]) == 1            # a ground ring surrounds the resonator
+    with pytest.raises(ValueError):
+        shapes.lekid(closed_cutout=True, closing_width=0.0)
