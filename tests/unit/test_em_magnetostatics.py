@@ -172,3 +172,49 @@ def test_window_exchange_allows_net_charge():
     cur = ind.currents(q)
     div = _divergence(cur.Ix, cur.Iy)
     assert np.abs(div - q)[reg.conductors].max() < 1e-9
+
+
+def _hole_setup(closed):
+    lay = shapes.lekid(closed_cutout=closed)
+    mm = MaterialMap.uniform(Material(10e-12, name="Hf"), ["metal"])
+    from mkidtools.em.mode import ModeSolver
+
+    g = em.detect_lattice(lay).max_spacing_grid(lay.bbox(), 2 * UM)
+    reg = em.classify(
+        em.rasterize(lay, g, mm), island_seed=lay.markers["island"],
+        feedline_seed=lay.markers["feedline"],
+    )
+    mode = ModeSolver(reg, SUB, magnetics="first-order").solve(1)[0]
+    ind = mode._solver._ind
+    cur = ind.currents(mode.sigma * g.cell_area, rtol=1e-10)
+    # a node in the cutout, between the resonator and the ground (cutout corner at the origin)
+    j = int(round((5 * UM - g.y0) / g.hy))
+    i = int(round((5 * UM - g.x0) / g.hx))
+    return reg, mode, ind, cur, int(ind.node_class[j, i])
+
+
+@pytest.mark.unit
+def test_ground_ring_carries_a_zero_fluxoid_circulating_current():
+    """In a closed cutout the cutout is a hole: its stream-function value is free, it carries a net
+    circulating current, and stationarity makes the fluxoid around the ring vanish. With the
+    cutout open into the feedline slot there is no such unknown."""
+    _, _, _, _, h_open = _hole_setup(False)
+    assert h_open == -1                     # part of the exterior: no circulation possible
+    reg, mode, ind, cur, h = _hole_setup(True)
+    assert h >= 0
+    ring = ind.last_g[h]                    # net current around the cutout, unit-ω units
+    assert abs(ring) > 0.01 * mode.Q_ref
+    # discrete fluxoid around the hole: Σ (L_k I + M I) along the ring = C_hᵀ e = 0
+    e = ind._vec_from_faces(cur.emf_x, cur.emf_y)
+    col = ind.Ct[:, h].toarray().ravel()
+    assert abs(col @ e) < 1e-6 * np.sum(np.abs(col * e))
+    # the two side strips of the ring carry equal and opposite current
+    g = reg.grid
+    rows = np.flatnonzero(reg.island.any(axis=1))
+    jmid = int(rows.mean())
+    cols = np.flatnonzero(reg.island.any(axis=0))
+    left = (np.arange(g.nx) < cols[0]) & reg.ground[jmid]
+    right = (np.arange(g.nx) > cols[-1]) & reg.ground[jmid]
+    i_left, i_right = cur.Iy[jmid, left].sum(), cur.Iy[jmid, right].sum()
+    assert i_left * i_right < 0
+    assert abs(i_left + i_right) < 0.1 * abs(i_left)

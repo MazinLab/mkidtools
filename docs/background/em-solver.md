@@ -258,6 +258,16 @@ the free-space value. That part is fixed by the charges, so the correction is a 
 $E_L = -(\mu_0/4\pi)\sum_{ij}q_iq_j|r_i - r_j|$. For interdigitated-capacitor resonators it is about
 $3\times10^{-7}$ of $\tilde U$; it can matter for pad-like electrodes.
 
+**Ground rings.** Whether the ground can carry a net current around the resonator is a question of topology. When
+the cutout opens into the feedline's slot, as in strongly coupled designs (the default of `shapes.lekid`), the
+cutout belongs to the exterior and no circulation is possible. When the ground encloses the resonator
+(`shapes.lekid(closed_cutout=True)`), the cutout is a hole. The ring then carries a circulating current fixed by zero
+fluxoid: about 5 % of the inductor current for the default resonator at 10 pH/sq. The two sides of the ring carry
+equal and opposite currents, and the fluxoid around the hole vanishes to $10^{-11}$. Its effect on $\alpha$ is small
+there (6×10⁻⁴), because the meander's alternating legs thread little net flux through the ring and a 10 pH/sq ring
+screens weakly. It grows for grounds with a short Pearl length. Trapped flux, which would change the fluxoid, is not
+modelled.
+
 **Window edges.** By default every conductor is made neutral: the small net charge of the ground (from field lines
 escaping past a truncated ground plane) and the feedline's coupling charge are removed uniformly, and window edges
 are ordinary metal edges. `InductanceSolver(window_exchange=True)` instead lets metal at the window edge exchange
@@ -271,6 +281,7 @@ short-circuit outside the window at no inductive cost.
   1 pH/sq ($\alpha$ = 0.23).
 - **Long strip with uniform current** against the zero-thickness formula $(\mu_0\ell/2\pi)(\ln(2\ell/w) + 1/2)$:
   0.4 %, 0.16 % and 0.09 % at $h$ = 1, 0.5 and 0.25 µm.
+- **Closed ground ring:** zero fluxoid and a balanced circulating current.
 - **Charge dipole:** the analytic Darwin energy.
 - **Energy split** between two materials in series.
 - **Hellmann–Feynman** identities above.

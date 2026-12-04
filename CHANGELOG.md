@@ -42,7 +42,8 @@ unchanged, so code written for the internal package needs only the import name c
   fluxoid around holes; the Darwin (charging-current) energy with γ = (1 + ε_r²)/(1 + ε_r)². Gives the full α per
   material (the active α of hybrids), L_geo and currents on all metal. Checked against the 1-D thin-film CPW
   (quarter-wave resonator to 0.13–0.3 %) and the zero-thickness strip formula (0.09 %). About 1 s extra at
-  h = 0.5 µm for a 250 µm resonator. Response maps and Q_c follow.
+  h = 0.5 µm for a 250 µm resonator. `shapes.lekid(closed_cutout=True)` encloses the resonator in a ground
+  ring, which carries a zero-fluxoid circulating current. Response maps and Q_c follow.
 
 ### Changes relative to the internal predecessor
 

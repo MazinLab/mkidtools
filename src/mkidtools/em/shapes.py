@@ -226,6 +226,8 @@ def lekid(
     layer: str = "metal",
     inductor_layer: str | None = None,
     overlap: float = 0.0,
+    closed_cutout: bool = False,
+    closing_width: float = 4e-6,
 ) -> Layout:
     """A lumped-element resonator capacitively coupled to a CPW feedline.
 
@@ -236,9 +238,12 @@ def lekid(
       leg connected to the left bus and the top leg to the right bus;
     - an interdigitated capacitor with ``n_fingers`` horizontal fingers, alternately from the left
       and the right bus;
-    - a coupling bar on top of the left bus, facing the feedline centre strip across
-      ``coupler_gap``. Over the width of the cutout the ground strip below the feedline is
-      absent, so the bar couples directly to the centre strip.
+    - a coupling bar on top of the left bus. By default it faces the feedline centre strip across
+      ``coupler_gap``: over the width of the cutout the ground below the feedline is absent and
+      the cutout opens into the feedline's slot (a strongly coupled, low-Q_c design), so the ground
+      around the resonator is U-shaped. With ``closed_cutout=True`` a ground strip of width
+      ``closing_width`` closes the cutout between the bar and the feedline's slot: the resonator
+      is then fully enclosed by a ground ring, which can carry a circulating current.
 
     Parameters
     ----------
@@ -256,7 +261,7 @@ def lekid(
         Gap between the top inductor leg and the lowest finger [m].
     coupler_length, coupler_width, coupler_gap : float
         Coupling bar length (at most the capacitor width), width, and gap to the feedline centre
-        strip [m].
+        strip (or, with ``closed_cutout``, to the closing ground strip) [m].
     margin : float
         Gap between the resonator and the ground plane on the sides and bottom [m].
     feedline_width, feedline_gap : float
@@ -271,6 +276,11 @@ def lekid(
     overlap : float
         Hybrid only: the ``layer`` metal at each leg end (connectors and bus taps) also covers the
         last ``overlap`` metres of the leg, modelling contact pads [m].
+    closed_cutout : bool
+        Close the cutout with a ground strip below the feedline's slot, so that the ground
+        surrounds the resonator.
+    closing_width : float
+        Width of that strip [m].
 
     Returns
     -------
@@ -342,11 +352,17 @@ def lekid(
 
     # cutout, feedline and ground
     w_cut = w_cap + 2 * margin
-    y_fl_lo = y_bar1 + coupler_gap               # lower edge of the feedline centre strip
+    if closed_cutout:
+        _positive(closing_width=closing_width)
+        y_cut_top = y_bar1 + coupler_gap         # top edge of the cutout: the closing strip
+        y_slot_lo = y_cut_top + closing_width    # lower edge of the lower slot
+        y_fl_lo = y_slot_lo + feedline_gap       # lower edge of the feedline centre strip
+    else:
+        y_fl_lo = y_bar1 + coupler_gap
+        y_slot_lo = y_fl_lo - feedline_gap       # the cutout opens into the slot above this
+        if y_slot_lo <= 0:
+            raise ValueError("feedline_gap is too large for this resonator height")
     y_fl_hi = y_fl_lo + feedline_width
-    y_slot_lo = y_fl_lo - feedline_gap           # lower edge of the lower slot (outside cutout)
-    if y_slot_lo <= 0:
-        raise ValueError("feedline_gap is too large for this resonator height")
     xl, xr = -ground_width, w_cut + ground_width
     ground = [
         rectangle(xl, -ground_width, xr, 0.0),
@@ -354,6 +370,8 @@ def lekid(
         rectangle(w_cut, 0.0, xr, y_slot_lo),
         rectangle(xl, y_fl_hi + feedline_gap, xr, y_fl_hi + feedline_gap + ground_width),
     ]
+    if closed_cutout:
+        ground.append(rectangle(0.0, y_cut_top, w_cut, y_slot_lo))
     metal += ground
     metal.append(rectangle(xl, y_fl_lo, xr, y_fl_hi))            # feedline centre strip
 
