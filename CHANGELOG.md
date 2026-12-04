@@ -23,6 +23,12 @@ unchanged, so code written for the internal package needs only the import name c
 - Physics models: S21, nonlinearity, TLS, BCS gap, Mattis–Bardeen, readout heating, exact IQ inversion, multilayer
   Usadel proximity-effect solver and electrodynamics (`mkidtools.models`).
 - Documentation site, six tutorial notebooks, synthetic-data generators (`mkidtools.simulate`) and CI.
+- Geometry layer of a quasi-static electromagnetic solver for planar resonators (`mkidtools.em`):
+  layouts from GDSII (optional `em` extra, `gdstk`) or parametric generators (strip, plate, washer, CPW,
+  quarter-wave CPW, lumped-element resonator, hybrid two-material resonator), materials and material maps,
+  lattice detection, exact area-coverage rasterisation and island/feedline/ground classification. CPW line
+  parameters from conformal maps and a thin-film (Pearl) cross-section solver valid for any Pearl length
+  (`mkidtools.models.cpw`). The mode solver, magnetic inductance, response maps and Q_c follow.
 
 ### Changes relative to the internal predecessor
 
@@ -63,6 +69,7 @@ unchanged, so code written for the internal package needs only the import name c
   - The "continuation stalled" error from `solve_spectral` now names the energy and the likely cause.
 - Licensed under GPL-3.0-only (the internal package claimed MIT), because parts are adapted from mkidcalculator,
   which is GPL-3.0. See `THIRD_PARTY_NOTICES.md`.
-- New: `mkidtools.simulate`, `mkidtools.datasets`, `mkidtools.fitting.fit_s21_many`.
+- New: `mkidtools.simulate`, `mkidtools.datasets`, `mkidtools.fitting.fit_s21_many`, `mkidtools.em`,
+  `mkidtools.models.cpw`.
 - Docstrings rewritten to remove references to internal data sets and analyses; no numerical code changed apart
   from the items above.

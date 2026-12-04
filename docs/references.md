@@ -453,6 +453,34 @@ All four packages are by Nicholas Zobrist.
 
     Used in: `pulses.resolution`, `pulses.calibration`, `pulses.averages` (bootstrap uncertainties).
 
+## Electromagnetics of planar resonators
+
+- <a id="pearl1964"></a>J. Pearl, "Current distribution in superconducting films carrying quantized fluxoids,"
+  *Appl. Phys. Lett.* **5**, 65–66 (1964). [doi:10.1063/1.1754056](https://doi.org/10.1063/1.1754056)
+
+    Used in: `models.cpw`, `em.layout` (Pearl length Λ = 2λ²/d = 2L_s/μ₀ of a thin film).
+
+- <a id="ghione1984"></a>G. Ghione and C. Naldi, "Analytical formulas for coplanar lines in hybrid and monolithic
+  MICs," *Electron. Lett.* **20**, 179–181 (1984).
+
+    Used in: `models.cpw` (conformal-mapping modulus with finite ground planes).
+
+- <a id="simons2001"></a>R. N. Simons, *Coplanar Waveguide Circuits, Components, and Systems* (Wiley, New York, 2001),
+  Ch. 2. [doi:10.1002/0471224758](https://doi.org/10.1002/0471224758)
+
+    Used in: `models.cpw` (partial-capacitance formulas for finite and conductor-backed substrates).
+
+- <a id="clem2013"></a>J. R. Clem, "Inductances and attenuation constant for a thin-film superconducting coplanar
+  waveguide resonator," *J. Appl. Phys.* **113**, 013910 (2013).
+  [doi:10.1063/1.4773070](https://doi.org/10.1063/1.4773070)
+
+    Used in: `models.cpw` (the thin-film integral equation solved by `thin_film_line_inductance`).
+
+- <a id="jaycox1981"></a>J. M. Jaycox and M. B. Ketchen, "Planar coupling scheme for ultra low noise DC SQUIDs,"
+  *IEEE Trans. Magn.* **17**, 400–403 (1981).
+
+    Used in: `em.shapes` (hole inductance ≈ 1.25 μ₀a of a square washer, a test case for the magnetic solver).
+
 ## Numerical methods and model selection
 
 - <a id="golub1973"></a>G. H. Golub and V. Pereyra, "The differentiation of pseudo-inverses and nonlinear least
@@ -509,3 +537,8 @@ All four packages are by Nicholas Zobrist.
   [doi:10.1214/aos/1176344136](https://doi.org/10.1214/aos/1176344136)
 
     Used in: `fitting.power_sweep_fit` (BIC ranking of the model ladder).
+
+- <a id="saad2003"></a>Y. Saad, *Iterative Methods for Sparse Linear Systems*, 2nd ed. (SIAM, Philadelphia, 2003),
+  Alg. 9.1. [doi:10.1137/1.9780898718003](https://doi.org/10.1137/1.9780898718003)
+
+    Used in: `em._ops` (preconditioned conjugate gradients).

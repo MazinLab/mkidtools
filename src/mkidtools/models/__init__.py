@@ -1,5 +1,16 @@
 """Physics models for MKID resonators."""
 
+from mkidtools.models.cpw import (
+    LineInductance,
+    cpw_capacitance_per_length,
+    cpw_geometric_inductance_per_length,
+    cpw_inductance_per_length,
+    line_impedance,
+    phase_velocity,
+    quarter_wave_frequency,
+    thin_film_line_inductance,
+    uniaxial_substrate,
+)
 from mkidtools.models.energy import (
     dissipated_power,
     energy_to_photons,
@@ -168,4 +179,14 @@ __all__ = [
     "nonlinear_kinetic_inductance",
     "depairing_current",
     "minigap_threshold",
+    # coplanar-waveguide line parameters (conformal maps, thin-film inductance)
+    "LineInductance",
+    "cpw_capacitance_per_length",
+    "cpw_geometric_inductance_per_length",
+    "cpw_inductance_per_length",
+    "thin_film_line_inductance",
+    "line_impedance",
+    "phase_velocity",
+    "quarter_wave_frequency",
+    "uniaxial_substrate",
 ]
