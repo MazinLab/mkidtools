@@ -24,6 +24,7 @@ htmlcov/
 diagnostic_plots/
 site/
 tutorial_output/
+em_validation_cases/
 
 # Real tutorial data never goes in git (see docs/getting-started/tutorial-data.md)
 tutorial_data/

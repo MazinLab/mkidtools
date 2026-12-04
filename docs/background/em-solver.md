@@ -11,9 +11,9 @@ kinetic-inductance fraction of each material, and the coupling quality factor.
     The solver is being added in stages. This release contains the CPW line models, the geometry layer, the mode
     solver (resonance frequency, current density, kinetic-inductance fraction per material, sheet inductance inferred
     from a measured frequency), the magnetic (geometric) inductance including the kinetic inductance of the ground
-    plane, and the response to quasiparticles with pulse shapes versus photon absorption position. The coupling
-    quality factor and quasiparticle trapping in hybrid resonators follow in later releases; see the
-    [changelog](../changelog.md).
+    plane, the response to quasiparticles with pulse shapes versus photon absorption position, and the coupling
+    quality factor (compared so far with one family of full-wave simulations). Quasiparticle trapping in hybrid
+    resonators follows in a later release; see the [changelog](../changelog.md).
 
 ## Which model to use
 
@@ -24,6 +24,7 @@ kinetic-inductance fraction of each material, and the coupling quality factor.
 | Arbitrary planar layout, kinetic inductance only | `em.solve_layout`, `em.ModeSolver` | $f_r$, $K(x,y)$, kinetic $\alpha$ per material, $L_s$ from a measured $f_r$ | ~3 s for a 250 µm resonator at $h$ = 1 and 0.5 µm; ~1 s per $L_s$ change |
 | Response per quasiparticle and pulse shape versus absorption position | `em.response_map`, `em.PulseMap` | instantaneous response map, pulses for every absorption point, matched-filter amplitudes, amplitude histograms for uniform illumination | ~0.1–0.5 s after the mode solve |
 | Arbitrary planar layout with geometric inductance | `em.solve_layout(..., magnetics="first-order")` | as above, plus $L_\mathrm{geo}$, ground-plane kinetic inductance, the full $\alpha$ and the active $\alpha$ of hybrids, currents on all metal | about 1 s more at $h$ = 0.5 µm |
+| Coupling to a feedline | `em.coupling_q(mode)` | $Q_c$, its capacitive and inductive parts, the feedline's $Z_0$ from its cross-section | ~0.1 s after a mode solve with magnetics |
 
 ## The physical model
 
@@ -381,8 +382,8 @@ A resonator couples to a feedline of impedance $Z_0$, matched in both directions
 
 - **Capacitive:** the charge $q_\mathrm{fl}$ its mode induces on the grounded feedline centre conductor. This injects
   a shunt current $j\omega q_\mathrm{fl}$.
-- **Inductive:** the flux $\Phi_\mathrm{fl}$ its current links into the feedline circuit. This adds a series EMF
-  $j\omega\Phi_\mathrm{fl}$.
+- **Inductive:** the flux $\Phi_\mathrm{fl}$ its current links into the feedline circuit (the centre conductor and its
+  return in the ground). This adds a series EMF $j\omega\Phi_\mathrm{fl}$.
 
 With the mode normalised so that $c = \phi^\mathsf{T}C\phi$ is twice its peak electric energy,
 
@@ -392,14 +393,93 @@ $$
 
 The powers radiated by the two sources add for any relative phase. In a resonator mode the induced charge follows the
 voltage and the linked flux follows the current, 90° apart, so the emission into the two directions is equal. This is
-the "effective coupling capacitance" idea made exact, together with its magnetic dual. Leaving out the inductive term
-can overestimate $Q_c$ substantially even for a capacitively coupled design. For a lumped resonator the formula reduces
-to the familiar $Q_c = 2(C + C_c)/\omega C_c^2Z_0$ and $Q_c = 2LZ_0/\omega M^2$.
+the "effective coupling capacitance" idea made exact, together with its magnetic dual. For a lumped resonator the
+formula reduces to the familiar $Q_c = 2(C + C_c)/\omega C_c^2Z_0$ and $Q_c = 2LZ_0/\omega M^2$.
+
+**Is a quasi-static calculation enough?** The coupling region is a few hundred micrometres long, while the wavelength
+on the feedline is centimetres, so the fields that couple the resonator to the line are near fields. They are
+quasi-static to order $(ka)^2$, about 1 %. The line's wave nature enters only through $Z_0$, analytically.
+
+**How it is computed.** `em.coupling_q(mode)` takes a mode solved on a layout whose feedline crosses the window from
+one edge to the opposite one (`classify(..., feedline_seed=...)`):
+
+- $q_\mathrm{fl}$ is the feedline charge from the method of moments, with the feedline held at zero potential.
+- $\Phi_\mathrm{fl}$ follows by reciprocity. A 1 A line current is driven along the feedline: it enters at one window
+  edge and leaves at the other, with the cross-section profile of a uniform line, and returns in the ground. The flux is
+  then $\Phi_\mathrm{fl} = \omega\,I_\mathrm{mode}^\mathsf{T}(L_k + M)\,i_\mathrm{line}$, with the mode's currents on
+  all metal ($L_k$ the kinetic and $M$ the partial magnetic inductances). The mode's currents minimise the energy for
+  the mode's charges, so this does not depend on how the line current is completed inside the window: only its
+  profile where it enters and leaves matters (checked to $10^{-11}$ in the tests).
+- $Z_0$, the profile, and the phase velocity come from the feedline's cross-section at the window edge, with the thin-film
+  line solver of `models.cpw` for $L'$ and $C' = \varepsilon_\mathrm{eff}\mu_0\varepsilon_0/L'_\mathrm{geo}$ (exact for
+  a TEM line on a semi-infinite substrate). Pass `Z0=` to use a known line impedance instead, for example the port
+  impedance of a simulation whose box is much shorter than a wavelength.
+
+Use a mode solved with `magnetics`: its currents on the ground and the feedline are part of the flux. For a
+kinetic-only mode, `coupling_q` computes those currents for the mode's charges.
+
+**Where the return current flows.** The inductive part depends on where the feedline's return current can flow, and
+that is partly set outside the window. `coupling_q` offers two cases:
+
+- **Grounds tied** (`ground="tied"`, the default). The grounds on the two sides of the feedline are shorted to each
+  other at the window edge by an ideal conductor, as by the walls of an electromagnetic simulator's box when both
+  grounds touch them, or by crossovers over the feedline on a chip. The return current takes whatever path costs
+  least, and the mode's own ground currents can circulate through the tie. The mode's currents are computed with the
+  ground joined at the window edge (`window_exchange="ground"`, recomputed by `coupling_q` if the mode was solved
+  otherwise); they are then stationary for any return path (checked to $10^{-9}$), and the line current is driven on
+  the centre strip alone.
+- **Grounds free** (`ground="free"`). Each piece of ground carries the share of the return current that the uniform
+  line's cross-section gives it at the window edge, and the pieces cannot exchange current. This describes a single
+  resonator on a long line whose grounds are joined only far away. If the coupler cuts one of the feedline's grounds,
+  or a narrow ground strip separates the resonator from the feedline, that ground's share of the return detours
+  around the resonator and the inductive coupling becomes very strong.
+
+With the grounds tied, the window edge is where they are shorted, so choose the window to match: the simulator's box,
+or the spacing of the crossovers. With the grounds free, include ground at least as wide as the resonator on every
+side and check by enlarging it. As the window grows, the two converge: for `em.shapes.lekid()` the inductive $Q_c$
+is 120 000 (tied) and 40 000 (free) with 40 µm of ground around the cutout, and 61 000 and 54 000 with 640 µm. The
+capacitive part does not depend on the ground treatment, and converges at first order in the cell size like the
+frequency (9 % between $h$ = 2 and 1 µm for a 4 µm coupling gap). The length of feedline beyond the resonator matters
+little (2 %).
+
+**The inductive coupling is often the larger one.** In `em.shapes.lekid()` (10 pH/sq, a 4 µm gap between the
+coupling bar and the feedline, 40 µm of ground) the capacitive part alone gives $Q_c \approx 2.4\times10^5$, but the
+total is $8.0\times10^4$ with the grounds tied and $3.4\times10^4$ with them free. All fingers of an interdigitated
+capacitor carry current in the same direction, so the capacitor as a whole carries the resonator's full current,
+opposite to the inductor's net current (a doubled meander, `lekid(double_meander=True)`, has no net current, but the
+capacitor's loop remains). When the cutout opens into the feedline's slot and the grounds are free, the return current
+in the near ground also has to run around the bottom of the cutout: the resonator then sits inside the feedline
+circuit. Closing the cutout with a 4 µm ground strip (`lekid(closed_cutout=True)`) weakens the inductive coupling
+three to five times. Leaving out the inductive term can therefore overestimate $Q_c$ several times.
 
 The same physics limits what any single-resonator calculation can predict. Measured $Q_c$ in an array is also changed
 by hybridisation with neighbouring resonators on the same feedline, and by standing waves from impedance mismatches
 along it. The calculation predicts the bare, single-resonator value, as a single-resonator electromagnetic simulation
 does.
+
+**Comparison with full-wave simulations.** Two families of Sonnet simulations, both with the ground shorted to the
+box walls and 50 Ω ports, were compared with the grounds tied, the simulation box as the window and $Z_0$ = 50 Ω:
+
+| Family | Designs | Sonnet $Q_c$ | Computed / Sonnet |
+|---|---|---|---|
+| Hybrid lumped-element resonators: TiN capacitor, feedline and ground at 1.5 pH/sq, Hf meander at 18 pH/sq, on sapphire | 13: capacitor size, length, gap and shape of the coupling bar | 12 000–86 000 | 0.78–1.26 |
+| Single-film array resonators at 10 pH/sq on sapphire: doubled meanders, a 1 µm ground strip between the resonator and the feedline's slot | 6 lumped-element, coupling plates of three lengths | 19 000–1 100 000 | 0.92–1.24 |
+| The same array, quarter-wave CPW resonator shorted at one end | 1 | 20 000 | 0.74–0.76 |
+
+Strongly coupled lumped-element designs, where the capacitive part dominates, come out 10–25 % high. The
+resonance frequencies agreed to 0.1–0.2 % for the first family once both were extrapolated to zero cell size. For the
+second, the simulations' mesh is not known; on a 0.5 µm grid the computed frequencies are within 0.4 % of Sonnet's
+for six of the seven designs (3 % for the seventh). A calculation takes 5–50 s.
+
+With the grounds free, the computed $Q_c$ of the array resonators is 2–5 times lower than Sonnet's: the 1 µm strip
+is too inductive to carry its share of the return current, which then runs around each resonator. On a chip the
+tied result is the better guide for such arrays, whose grounds are tied by crossovers: along a row of cells, the
+return current then avoids a ground whose path detours through every cell.
+
+!!! warning "Accuracy"
+    Treat $Q_c$ as accurate to about 30 % for geometries like those compared, with the grounds tied. The free
+    treatment has not been confirmed by a full-wave simulation or a measurement; it is meant for a single resonator
+    on a long uniform line, where the return current's split between the grounds is fixed far away.
 
 ??? note "Derivation (D1)"
     `docs/derivations/em_d1_qc.py` solves the matched line driven by a shunt current and a series EMF, checks that the
@@ -417,6 +497,8 @@ does.
   field unbounded); film thickness in the capacitance (sidewall fringing).
 - With magnetics, the ground is an electrical equipotential: its currents and their energy are included, but not the
   small potential differences they produce along it.
+- $Q_c$ assumes a coupling region much shorter than the wavelength on the feedline (the phase of the line wave across
+  it is neglected) and a uniform, matched line beyond the window.
 
 ## In the code
 
@@ -425,13 +507,14 @@ does.
 | `mkidtools.models.cpw` | Conformal-map CPW $C'$ and $L'_\mathrm{geo}$, thin-film line inductance, uniaxial substrates, $Z_0$, phase velocity, quarter-wave frequency |
 | `mkidtools.em.layout` | `Layout` (GDSII input/output), `Material`, `MaterialMap` |
 | `mkidtools.em.grid` | `Grid`, `detect_lattice`, `coverage`, `rasterize`, `classify` and `Regions` |
-| `mkidtools.em.shapes` | Parametric layouts: strip, plate, washer, CPW line, quarter-wave CPW resonator, lumped-element resonator (single-material or hybrid) |
+| `mkidtools.em.shapes` | Parametric layouts: strip, plate, washer, CPW line, quarter-wave CPW resonator, lumped-element resonator (single-material or hybrid, single or doubled meander, open or closed cutout) |
 | `mkidtools.em.kinetic` | `kinetic_operator` (finite-volume stiffness $K$), `terminal_inductance` (squares between two terminals) |
 | `mkidtools.em.electrostatics` | `Substrate`, `CapacitanceSolver` (FFT method of moments) |
 | `mkidtools.em.magnetostatics` | `InductanceSolver` (energy-minimising currents on all metal, partial inductances by FFT, Darwin term), `CurrentSolution` |
 | `mkidtools.em.response` | `FilmResponse`, `response_map`, `ResponseMap` (response per quasiparticle in each cell) |
 | `mkidtools.em.diffusion` | `PulseMap` (pulses, snapshots, filter amplitudes, amplitude histograms), `diffusion_laplacian`, `normal_state_diffusion` |
 | `mkidtools.em.mode` | `ModeSolver`, `ModeResult`, `solve_layout`, `infer_sheet_inductance`, `richardson` |
+| `mkidtools.em.coupling` | `coupling_q` and `CouplingResult` (coupling quality factor), `feedline_cross_section` (feedline $Z_0$ and current profile) |
 | `mkidtools.em._kernels` | Cell integral of 1/r (exact near, multipole far) and the preconditioner symbol |
 | `mkidtools.em._ops` | FFT convolution and preconditioned conjugate gradients behind the backend boundary (multithreaded FFTs; a GPU backend can replace this module) |
 | `docs/derivations/em_d1..d3` | Computer-algebra checks of the coupling quality factor, the charging-current magnetic energy and the kinetic-inductance fractions |

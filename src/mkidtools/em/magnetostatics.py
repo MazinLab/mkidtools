@@ -109,13 +109,16 @@ class InductanceSolver:
         Zero (perfect screening) is allowed.
     darwin : bool, optional
         Include the ``(γ − 1)E_L`` correction (default).
-    window_exchange : bool, optional
-        Let metal that reaches the edge of the window exchange current with the outside (an ideal
-        reservoir) to supply its net charge. Off by default: every conductor is then made neutral
+    window_exchange : {False, "ground", True}, optional
+        Let metal that reaches the edge of the window exchange current with the outside, an ideal
+        conductor joining all such metal. Off by default: every conductor is then made neutral
         (its net charge, from field lines escaping past truncated ground, is removed uniformly),
-        and window edges are ordinary metal edges. Exchange through an ideal reservoir lets
-        return currents short-circuit outside the window at no inductive cost, which is wrong for
-        metal that simply ends there.
+        and window edges are ordinary metal edges. ``"ground"`` applies it to the ground only:
+        this models the walls of a simulator's sample box where the ground plane touches them,
+        which join otherwise separate ground pieces and give return currents a path at no
+        inductive cost. ``True`` applies it to all metal at the edge, the feedline included,
+        which shorts the feedline's ends to the ground. Either is wrong for metal that simply
+        ends at the window edge, or for a ground that continues beyond it.
     workers : int, optional
         FFT threads.
     """
@@ -130,6 +133,8 @@ class InductanceSolver:
         window_exchange: bool = False,
         workers: int | None = None,
     ) -> None:
+        if window_exchange not in (False, True, "ground"):
+            raise ValueError("window_exchange must be False, True or 'ground'")
         self.regions = regions
         self.window_exchange = window_exchange
         self.substrate = substrate
@@ -176,36 +181,55 @@ class InductanceSolver:
         edge[0, :] = edge[-1, :] = edge[:, 0] = edge[:, -1] = True
         self.comp_open = np.zeros(nc, bool)
         if self.window_exchange:
-            self.comp_open[np.unique(labels[m & edge]) - 1] = True
+            touching = m & edge
+            if self.window_exchange == "ground":
+                touching &= self.regions.ground
+            self.comp_open[np.unique(labels[touching]) - 1] = True
+            open_cell = np.zeros_like(m)
+            open_cell[m] = self.comp_open[self.cell_comp]
+            self.fx_cut[:, 0] &= open_cell[:, 0]
+            self.fx_cut[:, -1] &= open_cell[:, -1]
+            self.fy_cut[0, :] &= open_cell[0, :]
+            self.fy_cut[-1, :] &= open_cell[-1, :]
         else:
             self.fx_cut[:] = False
             self.fy_cut[:] = False
+        # faces that can carry solenoidal current: between two metal cells, and, with exchange,
+        # from metal across the window edge into the outside conductor
+        self.fx_sol = self.fx_mm | self.fx_cut
+        self.fy_sol = self.fy_mm | self.fy_cut
 
     def _setup_nodes(self) -> None:
-        """Union nodes joined by faces that carry no solenoidal current."""
+        """Union nodes joined by faces that carry no solenoidal current.
+
+        Without window exchange the window perimeter is one class, the reference (g = 0). With
+        it, metal contacts at the window edge split the perimeter into segments; every segment
+        but the reference is a free class, so current can pass between contacts through the
+        outside conductor.
+        """
         ny, nx = self.metal.shape
         nid = np.arange((ny + 1) * (nx + 1)).reshape(ny + 1, nx + 1)
         # x-face (j, i): nodes (j, i) [bottom] and (j + 1, i) [top]
         a_x, b_x = nid[:-1, :], nid[1:, :]
         # y-face (j, i): nodes (j, i) [left] and (j, i + 1) [right]
         a_y, b_y = nid[:, :-1], nid[:, 1:]
-        no_x, no_y = ~self.fx_mm, ~self.fy_mm
+        no_x, no_y = ~self.fx_sol, ~self.fy_sol
         rows = np.concatenate([a_x[no_x], a_y[no_y]])
         cols = np.concatenate([b_x[no_x], b_y[no_y]])
         nn = nid.size
         A = _sparse.coo_matrix((np.ones(rows.size), (rows, cols)), shape=(nn, nn))
         ncls, cls = _csgraph.connected_components(A, directed=False)
-        exterior = cls[0]                      # the window perimeter is one class
+        exterior = cls[0]                      # the class of the window's corner node
         # renumber: exterior -> -1, others 0..n-1
         order = np.full(ncls, -1, np.int64)
         others = np.setdiff1d(np.arange(ncls), [exterior])
         order[others] = np.arange(others.size)
         self.node_class = order[cls].reshape(ny + 1, nx + 1)
         self.n_classes = int(others.size)
-        # curl matrix: classes -> currents on metal-metal faces (x faces first, then y)
-        nxf, nyf = int(self.fx_mm.sum()), int(self.fy_mm.sum())
-        top, bot = self.node_class[1:, :][self.fx_mm], self.node_class[:-1, :][self.fx_mm]
-        left, right = self.node_class[:, :-1][self.fy_mm], self.node_class[:, 1:][self.fy_mm]
+        # curl matrix: classes -> currents on solenoidal faces (x faces first, then y)
+        nxf, nyf = int(self.fx_sol.sum()), int(self.fy_sol.sum())
+        top, bot = self.node_class[1:, :][self.fx_sol], self.node_class[:-1, :][self.fx_sol]
+        left, right = self.node_class[:, :-1][self.fy_sol], self.node_class[:, 1:][self.fy_sol]
         rx, ry = np.arange(nxf), nxf + np.arange(nyf)
         r = np.concatenate([rx, rx, ry, ry])
         c = np.concatenate([top, bot, left, right])
@@ -269,7 +293,7 @@ class InductanceSolver:
         self.Lky = np.where(self._fy_any, hy_b + hy_t, 0.0)
         # preconditioner: kinetic part plus the self term of M
         d = np.concatenate(
-            [self.Lkx[self.fx_mm] + self.M_self_x, self.Lky[self.fy_mm] + self.M_self_y]
+            [self.Lkx[self.fx_sol] + self.M_self_x, self.Lky[self.fy_sol] + self.M_self_y]
         )
         A = (self.Ct.T @ _sparse.diags(d) @ self.Ct).tocsc()
         self._pre = _spla.splu(A, permc_spec="COLAMD") if self.n_classes else None
@@ -278,14 +302,14 @@ class InductanceSolver:
     # -- operators -------------------------------------------------------------------------------
 
     def _faces_from_vec(self, v: NDArray) -> tuple[NDArray, NDArray]:
-        Ix = np.zeros(self.fx_mm.shape)
-        Iy = np.zeros(self.fy_mm.shape)
-        Ix[self.fx_mm] = v[: self.n_fx]
-        Iy[self.fy_mm] = v[self.n_fx :]
+        Ix = np.zeros(self.fx_sol.shape)
+        Iy = np.zeros(self.fy_sol.shape)
+        Ix[self.fx_sol] = v[: self.n_fx]
+        Iy[self.fy_sol] = v[self.n_fx :]
         return Ix, Iy
 
     def _vec_from_faces(self, Ix: NDArray, Iy: NDArray) -> NDArray:
-        return np.concatenate([Ix[self.fx_mm], Iy[self.fy_mm]])
+        return np.concatenate([Ix[self.fx_sol], Iy[self.fy_sol]])
 
     def emf(self, Ix: NDArray, Iy: NDArray) -> tuple[NDArray, NDArray]:
         """Inductive voltage ``(L_k + M) I`` across every face carrying current."""
