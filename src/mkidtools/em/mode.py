@@ -121,6 +121,13 @@ class ModeResult:
         0 for the fundamental.
     regions : Regions
         The geometry.
+    bridge_fraction : float
+        Share of the inductive energy in the kinetic inductance of bridges with a fixed
+        ``L_kinetic`` (zero without them). Bridges with a material count in its α, so that
+        ``Σα + magnetic_fraction + bridge_fraction = 1``.
+    bridge_currents : ndarray
+        Current of each bridge for the reference current ``ωQ_ref`` = 1 A, from contact a to
+        contact b (empty without bridges or magnetics).
     """
 
     f_r: float
@@ -152,6 +159,15 @@ class ModeResult:
     _kin: KineticOperator = field(repr=False)
     _cell_energy: NDArray = field(repr=False)
     _faces: tuple[NDArray, NDArray] | None = field(default=None, repr=False)
+    bridge_fraction: float = 0.0
+    _bridges: NDArray | None = field(default=None, repr=False)
+
+    @property
+    def bridge_currents(self) -> NDArray[np.float64]:
+        """Bridge currents per ampere of reference current ``ωQ_ref`` (see the class notes)."""
+        if self._bridges is None or self._bridges.size == 0:
+            return np.zeros(0)
+        return self._bridges / self.Q_ref
 
     @property
     def h(self) -> float:
@@ -570,13 +586,16 @@ class ModeSolver:
                                 minlength=len(names))
             U = float(kin_m.sum())
             mag_frac, faces = 0.0, None
+            bridge_frac, bridges = 0.0, None
             mat = np.where(self.regions.island, self.regions.raster.material, -1)
         else:
             emap = self._ind.kinetic_energy_map(cur.Ix, cur.Iy)
             kin_m = cur.kinetic
             U = cur.total
             mag_frac = (cur.magnetic + cur.darwin) / U
+            bridge_frac = cur.bridge_kinetic / U
             faces = (cur.Ix, cur.Iy)
+            bridges = cur.I_bridge
             mat = self._ind.mat
         L_eff = 1.0 / (lam * C_eff)
         kin_tot = float(kin_m.sum())
@@ -587,7 +606,8 @@ class ModeSolver:
             frac[name] = em_ / kin_tot if kin_tot > 0 else float("nan")
             alpha[name] = em_ / U
             e = emap[sel]
-            crowd[name] = float(sel.sum() * np.sum(e**2) / em_**2) if em_ > 0 else float("nan")
+            e_sum = float(np.sum(e))         # in the plane (bridges' kinetic energy excluded)
+            crowd[name] = float(sel.sum() * np.sum(e**2) / e_sum**2) if e_sum > 0 else float("nan")
             nsq[name] = alpha[name] * L_eff / L_s[k] if L_s[k] > 0 else float("nan")
         return ModeResult(
             f_r=float(np.sqrt(lam) / (2 * np.pi)),
@@ -619,6 +639,8 @@ class ModeSolver:
             _kin=kin,
             _cell_energy=emap,
             _faces=faces,
+            bridge_fraction=float(bridge_frac),
+            _bridges=bridges,
         )
 
 

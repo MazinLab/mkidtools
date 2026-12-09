@@ -11,7 +11,13 @@ from numpy.typing import NDArray
 
 from mkidtools.em._ops import signed_offsets
 
-__all__ = ["cell_inverse_distance", "potential_kernel_spectrum", "potential_precond_spectrum"]
+__all__ = [
+    "cell_inverse_distance",
+    "cell_inverse_distance_at_height",
+    "height_correction_stencil",
+    "potential_kernel_spectrum",
+    "potential_precond_spectrum",
+]
 
 EPS0: float = _const.epsilon_0
 
@@ -74,6 +80,83 @@ def cell_inverse_distance(
         quad = num / (24.0 * r2 * r2 * r)
         out[far] = A / r + A * quad
     return out
+
+
+def _F_z(x: NDArray, y: NDArray, z: float) -> NDArray:
+    """Antiderivative of 1/√(x² + y² + z²) in x and y, up to terms in x or y alone:
+    x·asinh(y/√(x² + z²)) + y·asinh(x/√(y² + z²)) − z·atan(xy/(zR)), R = √(x² + y² + z²)."""
+    if z == 0.0:
+        return _F(x, y)
+    R = np.sqrt(x * x + y * y + z * z)
+    return (
+        x * np.arcsinh(y / np.sqrt(x * x + z * z))
+        + y * np.arcsinh(x / np.sqrt(y * y + z * z))
+        - z * np.arctan(x * y / (z * R))
+    )
+
+
+def cell_inverse_distance_at_height(
+    X: NDArray, Y: NDArray, hx: float, hy: float, z: float
+) -> NDArray:
+    """Integral of ``1/|r − r′|`` over a ``hx × hy`` cell centred on the origin, seen from a point
+    at in-plane offset ``(X, Y)`` and height ``z`` above it.
+
+    Parameters
+    ----------
+    X, Y : array_like
+        In-plane offsets of the field point from the cell centre [m], broadcast together.
+    hx, hy : float
+        Cell sides [m].
+    z : float
+        Height of the field point above the cell's plane [m]; zero gives
+        :func:`cell_inverse_distance` (exact form, no multipole switch).
+
+    Returns
+    -------
+    ndarray
+        The integral [m].
+
+    Notes
+    -----
+    Exact: ``F(x₂,y₂) − F(x₁,y₂) − F(x₂,y₁) + F(x₁,y₁)`` with ``F`` the antiderivative of
+    ``1/√(x² + y² + z²)``. Meant for near-field offsets (tens of cells), where the difference
+    loses few digits to cancellation.
+    """
+    X, Y = np.broadcast_arrays(np.asarray(X, dtype=float), np.asarray(Y, dtype=float))
+    x1, x2 = X - 0.5 * hx, X + 0.5 * hx
+    y1, y2 = Y - 0.5 * hy, Y + 0.5 * hy
+    z = float(z)
+    return _F_z(x2, y2, z) - _F_z(x1, y2, z) - _F_z(x2, y1, z) + _F_z(x1, y1, z)
+
+
+def height_correction_stencil(hx: float, hy: float, z: float, radius: float) -> NDArray:
+    """``∫_cell dA′/|r − r′|`` in the plane minus the same at height ``z``, on cell offsets.
+
+    The partial inductance between a face element in the plane and one at height ``z`` is the
+    in-plane one minus this difference (times the elements' ``(μ₀/4π)ℓ/w``). The difference
+    falls off as ``A z²/(2ρ³)``, so it is kept only within ``radius``.
+
+    Parameters
+    ----------
+    hx, hy : float
+        Cell sides [m].
+    z : float
+        Height [m].
+    radius : float
+        Half-size of the stencil [m] (at least one cell).
+
+    Returns
+    -------
+    ndarray, shape (2·nj + 1, 2·ni + 1)
+        Entry ``[nj + dj, ni + di]`` is the difference for an offset of ``(di·hx, dj·hy)`` [m].
+    """
+    ni = max(1, int(np.ceil(radius / hx)))
+    nj = max(1, int(np.ceil(radius / hy)))
+    di = np.arange(-ni, ni + 1)[None, :] * hx
+    dj = np.arange(-nj, nj + 1)[:, None] * hy
+    return cell_inverse_distance_at_height(di, dj, hx, hy, 0.0) - cell_inverse_distance_at_height(
+        di, dj, hx, hy, z
+    )
 
 
 @lru_cache(maxsize=8)

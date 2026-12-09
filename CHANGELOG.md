@@ -81,6 +81,16 @@ unchanged, so code written for the internal package needs only the import name c
   layer expression on a raster. `shapes.lekid(double_meander=True, leg_length=...)` draws a compact, centred
   doubled meander (a long one of a high-L_s film is electrically long: its current varies along it). Tutorial 08,
   section 8.
+- Bridges in the electromagnetic solver (`em.Bridge`, `em.find_bridges`, `Layout(bridges=...)`): airbridges and
+  feedline crossovers as straps above the plane that join two ground contacts without touching what they cross.
+  - Each carries one current with a lumped kinetic inductance: n_□·L_s of a material, counted in its α, or a fixed
+    value such as 0 for aluminium.
+  - Its magnetic interaction is that of a uniform strap at its height: in-plane partial inductance with a
+    closed-form short-range height correction.
+  - Conductors joined by bridges are neutral together, and bridge loops add unknowns to the stream-function solve
+    with a near-exact block preconditioner.
+  - `coupling_q`, the mode solver (α, `bridge_fraction`, `bridge_currents`) and `line_current` include them.
+  - Without bridges, results are unchanged to rounding.
 
 ### Changes relative to the internal predecessor
 

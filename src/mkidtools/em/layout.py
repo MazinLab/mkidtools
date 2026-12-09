@@ -18,6 +18,10 @@ overlap the high-gap metal at via pads::
     )
 
 assigns the overlap to HfTa, because its rule comes first.
+
+A :class:`Bridge` is a strap of metal suspended above the plane (an airbridge or crossover) that
+joins two contact regions of the ground without touching the metal it passes over. It is not
+drawn on a metal layer; :func:`find_bridges` builds bridges from strap and contact polygons.
 """
 
 from __future__ import annotations
@@ -32,7 +36,7 @@ import numpy as np
 import scipy.constants as _const
 from numpy.typing import ArrayLike, NDArray
 
-__all__ = ["Layout", "Material", "MaterialMap"]
+__all__ = ["Bridge", "Layout", "Material", "MaterialMap", "find_bridges"]
 
 MU0: float = _const.mu_0
 HBAR: float = _const.hbar
@@ -74,6 +78,153 @@ def _layer_pairs(spec: LayerSpec) -> list[tuple[int, int]]:
     return [(int(a), int(b)) for a, b in spec]
 
 
+def _rectangle_bounds(p: Polygon) -> tuple[float, float, float, float] | None:
+    """``(xmin, ymin, xmax, ymax)`` if the polygon is an axis-aligned rectangle, else None."""
+    x0, y0 = p.min(axis=0)
+    x1, y1 = p.max(axis=0)
+    box = (x1 - x0) * (y1 - y0)
+    if box <= 0 or not np.isclose(abs(_signed_area(p)), box, rtol=1e-9, atol=0.0):
+        return None
+    return float(x0), float(y0), float(x1), float(y1)
+
+
+@dataclass(frozen=True, eq=False)
+class Bridge:
+    """A metal strap above the plane joining two contact regions (an airbridge or crossover).
+
+    The strap carries a single current from ``contact_a`` to ``contact_b``. It enters and leaves
+    the planar metal uniformly over the contact regions, and does not touch the metal it passes
+    over. In the inductance solve its kinetic inductance is a lumped series element, and its
+    magnetic interaction is that of a uniform sheet current along the strap's footprint at
+    ``height`` above the plane (see ``docs/background/em-solver.md``). Bridges are ignored by the
+    electrostatics.
+
+    Parameters
+    ----------
+    contact_a, contact_b : array_like, shape (N, 2)
+        Contact regions [m], for example the via openings on the landing pads. They must lie on
+        ground metal; the landing pads themselves belong on a metal layer.
+    strap : array_like, shape (N, 2)
+        Footprint of the strap [m]: an axis-aligned rectangle. Its current runs along the axis
+        joining the two contacts, between their centres, uniformly across the strap's width.
+    height : float
+        Height of the strap above the plane [m] (for example the sacrificial resist thickness).
+        Zero puts it in the plane.
+    material : str, optional
+        Name of the strap's material in the :class:`MaterialMap`. With ``n_squares``, the kinetic
+        inductance is ``n_squares·L_s`` and follows changes of that material's ``L_s`` (and counts
+        in its kinetic-inductance fraction α).
+    n_squares : float, optional
+        Number of squares of the strap between the contacts (see :func:`find_bridges`).
+    L_kinetic : float, optional
+        Instead of ``material``/``n_squares``, a fixed kinetic inductance [H]; zero for a strap
+        whose kinetic inductance is negligible (a thick aluminium airbridge).
+
+    Notes
+    -----
+    Exactly one of ``L_kinetic`` and the pair ``material``, ``n_squares`` must be given.
+    """
+
+    contact_a: Polygon
+    contact_b: Polygon
+    strap: Polygon
+    height: float
+    material: str | None = None
+    n_squares: float | None = None
+    L_kinetic: float | None = None
+
+    def __post_init__(self) -> None:
+        for name in ("contact_a", "contact_b", "strap"):
+            object.__setattr__(self, name, _as_polygon(getattr(self, name)))
+        if _rectangle_bounds(self.strap) is None:
+            raise ValueError("the strap must be an axis-aligned rectangle")
+        if not np.isfinite(self.height) or self.height < 0:
+            raise ValueError(f"height must be finite and non-negative, got {self.height}")
+        by_material = self.material is not None or self.n_squares is not None
+        if by_material == (self.L_kinetic is not None):
+            raise ValueError("give either L_kinetic or both material and n_squares")
+        if by_material:
+            if self.material is None or self.n_squares is None:
+                raise ValueError("material and n_squares go together")
+            if not np.isfinite(self.n_squares) or self.n_squares < 0:
+                raise ValueError(f"n_squares must be finite and non-negative, got {self.n_squares}")
+        elif not np.isfinite(self.L_kinetic) or self.L_kinetic < 0:
+            raise ValueError(f"L_kinetic must be finite and non-negative, got {self.L_kinetic}")
+
+    def translated(self, dx: float, dy: float) -> Bridge:
+        """A copy shifted by ``(dx, dy)`` [m]."""
+        d = np.array([dx, dy], dtype=float)
+        return Bridge(self.contact_a + d, self.contact_b + d, self.strap + d, self.height,
+                      self.material, self.n_squares, self.L_kinetic)
+
+    def with_kinetic_inductance(self, L_kinetic: float) -> Bridge:
+        """The same strap with a fixed kinetic inductance [H] (e.g. 0 for an aluminium bridge)."""
+        return Bridge(self.contact_a, self.contact_b, self.strap, self.height,
+                      L_kinetic=float(L_kinetic))
+
+
+def find_bridges(
+    straps: Iterable[ArrayLike],
+    contacts: Iterable[ArrayLike],
+    *,
+    height: float,
+    material: str | None = None,
+    L_kinetic: float | None = None,
+) -> list[Bridge]:
+    """Pair each strap with the two contact regions it lands on.
+
+    Parameters
+    ----------
+    straps : iterable of array_like
+        Strap footprints [m], axis-aligned rectangles.
+    contacts : iterable of array_like
+        Contact regions [m] (e.g. via openings); each strap must overlap exactly two of them.
+    height : float
+        Height of the straps above the plane [m].
+    material : str, optional
+        Material of the straps (see :class:`Bridge`); the number of squares is the distance
+        between the facing edges of the two contacts along the strap, over the strap's width.
+    L_kinetic : float, optional
+        Instead, a fixed kinetic inductance for every strap [H].
+
+    Returns
+    -------
+    list of Bridge
+
+    Raises
+    ------
+    ValueError
+        If a strap is not an axis-aligned rectangle, does not overlap exactly two contacts, or
+        its contacts overlap along it.
+    """
+    if (material is None) == (L_kinetic is None):
+        raise ValueError("give either material or L_kinetic")
+    cs = [_as_polygon(c) for c in contacts]
+    cbox = np.array([[*c.min(axis=0), *c.max(axis=0)] for c in cs]).reshape(-1, 4)
+    out = []
+    for k, sp in enumerate(straps):
+        sp = _as_polygon(sp)
+        b = _rectangle_bounds(sp)
+        if b is None:
+            raise ValueError(f"strap {k} is not an axis-aligned rectangle")
+        hit = np.flatnonzero(
+            (cbox[:, 0] < b[2]) & (cbox[:, 2] > b[0]) & (cbox[:, 1] < b[3]) & (cbox[:, 3] > b[1])
+        )
+        if hit.size != 2:
+            raise ValueError(f"strap {k} at {b} overlaps {hit.size} contacts, expected 2")
+        axis = 0 if (b[2] - b[0]) >= (b[3] - b[1]) else 1
+        width = (b[3] - b[1]) if axis == 0 else (b[2] - b[0])
+        i, j = sorted(hit, key=lambda n: cbox[n, axis] + cbox[n, axis + 2])
+        gap = cbox[j, axis] - cbox[i, axis + 2]
+        if gap <= 0:
+            raise ValueError(f"the contacts of strap {k} overlap along it")
+        if L_kinetic is None:
+            out.append(Bridge(cs[i], cs[j], sp, height, material=material, n_squares=gap / width))
+        else:
+            out.append(Bridge(cs[i], cs[j], sp, height, L_kinetic=L_kinetic))
+    return out
+
+
 class Layout:
     """Polygons by layer name, in metres, with named marker points.
 
@@ -84,6 +235,8 @@ class Layout:
         one layer should not overlap (merge them first, e.g. with :meth:`from_gds`'s ``merge``).
     markers : mapping of str to (x, y), optional
         Named points [m], for example ``{"island": (x, y), "feedline": (x, y)}``.
+    bridges : iterable of Bridge, optional
+        Straps above the plane joining ground contacts (airbridges, crossovers).
 
     Notes
     -----
@@ -96,8 +249,12 @@ class Layout:
         layers: Mapping[str, Iterable[ArrayLike]] | None = None,
         *,
         markers: Mapping[str, tuple[float, float]] | None = None,
+        bridges: Iterable[Bridge] | None = None,
     ) -> None:
         self._layers: dict[str, list[Polygon]] = {}
+        self.bridges: list[Bridge] = []
+        for b in bridges or ():
+            self.add_bridge(b)
         for name, polys in (layers or {}).items():
             for p in polys:
                 self.add(name, p)
@@ -113,6 +270,12 @@ class Layout:
         if abs(_signed_area(p)) == 0.0:
             raise ValueError("degenerate polygon with zero area")
         self._layers.setdefault(str(layer), []).append(p)
+
+    def add_bridge(self, bridge: Bridge) -> None:
+        """Append a :class:`Bridge`."""
+        if not isinstance(bridge, Bridge):
+            raise TypeError("expected a Bridge")
+        self.bridges.append(bridge)
 
     @classmethod
     def from_gds(
@@ -258,17 +421,20 @@ class Layout:
     # -- transformations ----------------------------------------------------------------------
 
     def translated(self, dx: float, dy: float) -> Layout:
-        """A copy shifted by ``(dx, dy)`` [m], markers included."""
+        """A copy shifted by ``(dx, dy)`` [m], markers and bridges included."""
         shift = np.array([dx, dy], dtype=float)
-        out = Layout(markers={k: (v[0] + dx, v[1] + dy) for k, v in self.markers.items()})
+        out = Layout(markers={k: (v[0] + dx, v[1] + dy) for k, v in self.markers.items()},
+                     bridges=[b.translated(dx, dy) for b in self.bridges])
         for name, polys in self._layers.items():
             for p in polys:
                 out.add(name, p + shift)
         return out
 
     def merged(self, other: Layout) -> Layout:
-        """A new layout with the polygons and markers of both (``other`` wins on marker names)."""
-        out = Layout(markers={**self.markers, **other.markers})
+        """A new layout with the polygons, markers and bridges of both (``other`` wins on marker
+        names)."""
+        out = Layout(markers={**self.markers, **other.markers},
+                     bridges=self.bridges + other.bridges)
         for src in (self, other):
             for name, polys in src._layers.items():
                 for p in polys:
@@ -277,7 +443,8 @@ class Layout:
 
     def __repr__(self) -> str:
         parts = ", ".join(f"{n}: {len(p)}" for n, p in self._layers.items())
-        return f"Layout({{{parts}}}, markers={list(self.markers)})"
+        br = f", bridges={len(self.bridges)}" if self.bridges else ""
+        return f"Layout({{{parts}}}, markers={list(self.markers)}{br})"
 
 
 @dataclass(frozen=True)

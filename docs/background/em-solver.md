@@ -278,6 +278,40 @@ are ordinary metal edges. `InductanceSolver(window_exchange=True)` instead lets 
 current with an ideal reservoir. That is wrong for metal that simply ends there, because return currents can
 short-circuit outside the window at no inductive cost.
 
+**Bridges and crossovers.** Airbridges and feedline crossovers are straps of metal above the plane that join two
+ground contacts without touching what they pass over (`em.Bridge`, built from strap and contact polygons by
+`em.find_bridges` and given to `Layout(bridges=...)`). The solver works in one plane, so a strap cannot be drawn on a
+metal layer: there it would short the feedline or a coupling bar to ground. Instead each bridge carries one current
+$I_b$, which leaves the plane uniformly over its contact $a$ and returns over contact $b$, so the planar current obeys
+$\nabla\cdot I_p = q - \sum_b I_b(w_{a,b} - w_{b,b})$, with $w$ the contacts' injection weights. Its energy is
+
+$$
+\tilde U = \sum_f L_{k,f}I_f^2 + (I_p + I_o)^\mathsf{T}M(I_p + I_o) - 2I_p^\mathsf{T}\Delta_z I_o + \sum_b L_{k,b}I_b^2 .
+$$
+
+- **Kinetic inductance.** $L_{k,b}$ is a lumped series element: $n_\square L_s$ of the strap's material (counted in
+  that material's α and rescaled with its $L_s$), or a fixed value, for example zero for a thick aluminium bridge.
+  `find_bridges` counts the squares between the facing edges of the two contacts.
+- **Magnetic interaction.** $I_o$ is the strap's current as a uniform sheet current along its footprint, between the
+  two contacts' centres. With other straps at the same height, its partial inductance is the in-plane one. With the
+  planar currents, it is the in-plane one minus $\Delta_z$: the cell integral of $1/\rho - 1/\sqrt{\rho^2 + z^2}$ in
+  closed form, for a strap at height $z$. That correction falls off as $z^2/2\rho^3$, so it is applied on a patch
+  of radius $50z$ around each strap, without another FFT.
+- **Conductors and loops.** Conductors joined by bridges are made neutral together, and the bridges carry the net
+  charge between them (minimum-norm solution of the conductor–bridge incidence). Every bridge whose ends are already
+  connected, in the plane or through other bridges, closes a loop. Each loop adds one unknown to the stream function,
+  with the kinetic-only planar current that closes it. Those completions are gradients of a potential, so they are
+  orthogonal, in the kinetic inner product, to every divergence-free planar current. A block preconditioner (the
+  existing factorisation plus a small dense block for the loops) therefore stays nearly exact.
+- **Not modelled.** The strap's capacitance is ignored, which is about 1 fF for an 8 × 14 µm crossover 1 µm above a
+  feedline. So are the vertical current in its legs, and quasiparticle response or trapping in the strap.
+
+The checks: the current divides between a strip and a bridge as their kinetic inductances; a bridge of huge
+inductance reproduces no bridge; a bridge in the plane reproduces a drawn strip of the same footprint to 2 %; the
+operator is symmetric and the solution minimises the energy; and without bridges the results are unchanged. A strap
+across the open cutout of `shapes.lekid()` (its broken lower ground) raises the inductive $Q_c$ with the grounds
+free from 40 000 to 75 000 at 1 nH, 460 000 at 100 pH, and 2 000 000 at zero kinetic inductance.
+
 **Validation.** The test suite checks:
 
 - **Quarter-wave CPW resonator** with ground kinetic inductance and screening, against the 1-D thin-film line
@@ -508,6 +542,13 @@ capacitive part does not depend on the ground treatment, and converges at first 
 frequency (9 % between $h$ = 2 and 1 µm for a 4 µm coupling gap). The length of feedline beyond the resonator matters
 little (2 %).
 
+**Crossovers and straps in arrays.** Rather than tying the grounds at the window edge, an array's crossovers and
+the straps that bridge a ground strip over a coupling bar can be put in the layout as bridges
+(see [Bridges and crossovers](#magnetic-inductance)). The ground pieces they join then count as one conductor for the
+line's return current, and the return can pass through them at the cost of their kinetic and geometric inductance.
+With the grounds free and the crossovers in the window, the remaining assumption is only where the return enters and
+leaves at the window edge.
+
 **The inductive coupling is often the larger one.** In `em.shapes.lekid()` (10 pH/sq, a 4 µm gap between the
 coupling bar and the feedline, 40 µm of ground) the capacitive part alone gives $Q_c \approx 2.4\times10^5$, but the
 total is $8.0\times10^4$ with the grounds tied and $3.4\times10^4$ with them free. All fingers of an interdigitated
@@ -563,6 +604,8 @@ return current then avoids a ground whose path detours through every cell.
   field unbounded); film thickness in the capacitance (sidewall fringing).
 - With magnetics, the ground is an electrical equipotential: its currents and their energy are included, but not the
   small potential differences they produce along it.
+- Bridges are single lumped currents with the field of a uniform strap; their capacitance and the current in their
+  legs are neglected.
 - $Q_c$ assumes a coupling region much shorter than the wavelength on the feedline (the phase of the line wave across
   it is neglected) and a uniform, matched line beyond the window.
 
@@ -571,12 +614,13 @@ return current then avoids a ground whose path detours through every cell.
 | Module | Contents |
 |---|---|
 | `mkidtools.models.cpw` | Conformal-map CPW $C'$ and $L'_\mathrm{geo}$, thin-film line inductance, uniaxial substrates, $Z_0$, phase velocity, quarter-wave frequency |
-| `mkidtools.em.layout` | `Layout` (GDSII input/output), `Material`, `MaterialMap` |
+| `mkidtools.em.layout` | `Layout` (GDSII input/output), `Material`, `MaterialMap`, `Bridge` and `find_bridges` (straps above the plane) |
 | `mkidtools.em.grid` | `Grid`, `detect_lattice`, `coverage`, `rasterize`, `classify` and `Regions` |
 | `mkidtools.em.shapes` | Parametric layouts: strip, plate, washer, CPW line, quarter-wave CPW resonator, lumped-element resonator (single-material or hybrid, single or doubled meander, open or closed cutout) |
 | `mkidtools.em.kinetic` | `kinetic_operator` (finite-volume stiffness $K$), `terminal_inductance` (squares between two terminals) |
 | `mkidtools.em.electrostatics` | `Substrate`, `CapacitanceSolver` (FFT method of moments) |
-| `mkidtools.em.magnetostatics` | `InductanceSolver` (energy-minimising currents on all metal, partial inductances by FFT, Darwin term), `CurrentSolution` |
+| `mkidtools.em.magnetostatics` | `InductanceSolver` (energy-minimising currents on all metal, partial inductances by FFT, Darwin term, bridges), `CurrentSolution` |
+| `mkidtools.em._bridges` | Bridge bookkeeping for the inductance solve: conductor groups, transfer currents, loops, strap overlays and their height correction |
 | `mkidtools.em.response` | `FilmResponse`, `response_map`, `ResponseMap` (response per quasiparticle in each cell) |
 | `mkidtools.em.diffusion` | `PulseMap` (pulses, snapshots, filter amplitudes, amplitude histograms), `diffusion_laplacian`, `normal_state_diffusion` |
 | `mkidtools.em.trapping` | `TrappingPulseMap` (pulses in hybrid resonators with trapping), `FilmTransport`, `trapping_rates` |

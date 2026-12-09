@@ -30,6 +30,10 @@ any return path, and the line current is driven on the centre strip alone. With 
 each piece of ground carries the return share the cross-section gives it, entering and leaving at
 the window edges.
 
+Bridges (crossovers and airbridges between ground contacts, :class:`~mkidtools.em.layout.Bridge`)
+take part in both the mode's currents and the line's return: the ground pieces they join count as
+one conductor for the return current, and their strap currents enter the flux.
+
 Assumptions: the coupling region is much shorter than the wavelength on the line (the phase of the
 line wave across it is neglected), and the line is matched beyond the window. Array effects
 (hybridisation with neighbouring resonators, standing waves on the feedline) are not modelled; the
@@ -172,21 +176,40 @@ def _edge_currents(xs: FeedlineCrossSection, edges: NDArray) -> NDArray:
     return out
 
 
-def line_current(ind, regions: Regions, xs: FeedlineCrossSection) -> tuple[NDArray, NDArray]:
+def line_current(ind, regions: Regions, xs: FeedlineCrossSection, *, return_bridges: bool = False):
     """A 1 A transmission-line current through the window: in at one edge, out at the other.
 
     The current enters and leaves with the 1-D line profile, scaled per conductor so that every
-    connected piece of metal carries the same current at both edges, and is completed inside the
-    window by the kinetic-only distribution (any completion gives the same coupling, see the
-    module notes).
+    connected piece of metal (or group of pieces joined by bridges) carries the same current at
+    both edges, and is completed inside the window by the kinetic-only distribution (any
+    completion gives the same coupling, see the module notes).
+
+    Parameters
+    ----------
+    ind : InductanceSolver
+        Solver on ``regions``.
+    regions : Regions
+        The geometry.
+    xs : FeedlineCrossSection
+        The feedline's cross-section at the window edge.
+    return_bridges : bool, optional
+        Also return the bridge currents.
 
     Returns
     -------
     Ix, Iy : ndarray
         Face currents [A], including the faces on the window edges.
+    I_bridge : ndarray
+        Only with ``return_bridges``: the bridges' currents [A].
     """
     g = regions.grid
     labels, _ = connected_components(regions.conductors)
+    net = getattr(ind, "_net", None)
+    if net is not None:
+        # pieces joined by bridges conserve the current together
+        grp = np.zeros(int(labels.max()) + 1, np.int64)
+        grp[1:] = net.group_of_comp + 1
+        labels = grp[labels]
     prof = _edge_currents(xs, g.y_edges if xs.axis == 1 else g.x_edges)
     if xs.axis == 1:
         lab_in, lab_out = labels[:, 0], labels[:, -1]
@@ -221,10 +244,10 @@ def line_current(ind, regions: Regions, xs: FeedlineCrossSection) -> tuple[NDArr
         q[-1, :] -= i_out
         Iy[0, :] = i_in
         Iy[-1, :] = i_out
-    jx, jy = ind.particular(q)
+    jx, jy, jb = ind.particular(q, return_bridges=True)
     jx[:, 0], jx[:, -1] = Ix[:, 0], Ix[:, -1]
     jy[0, :], jy[-1, :] = Iy[0, :], Iy[-1, :]
-    return jx, jy
+    return (jx, jy, jb) if return_bridges else (jx, jy)
 
 
 @dataclass
@@ -327,13 +350,12 @@ def coupling_q(mode, *, Z0: float | None = None, ground: str = "tied") -> Coupli
     omega = float(np.sqrt(mode.omega2))
     if own and mode._faces is not None:
         Ix, Iy = mode._faces
+        Ib = mode._bridges if mode._bridges is not None else np.zeros(0)
     else:
         cur = ind.currents(mode.sigma * regions.grid.cell_area)
-        Ix, Iy = cur.Ix, cur.Iy
-    jx, jy = line_current(ind, regions, xs)
-    ex = ind.Lkx * jx + ind._Mx(jx)
-    ey = ind.Lky * jy + ind._My(jy)
-    flux = omega * float(np.vdot(Ix, ex) + np.vdot(Iy, ey))      # unit-ω currents × ω
+        Ix, Iy, Ib = cur.Ix, cur.Iy, cur.I_bridge
+    jx, jy, jb = line_current(ind, regions, xs, return_bridges=True)
+    flux = omega * ind.energy_inner((Ix, Iy, Ib), (jx, jy, jb))      # unit-ω currents × ω
     q_fl = float(mode.q_feedline)
     c = float(mode.c)
     inv_c = omega * z0 * q_fl**2 / (2.0 * c)
