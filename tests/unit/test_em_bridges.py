@@ -255,11 +255,10 @@ def test_height_kernel_matches_quadrature():
 
 @pytest.mark.unit
 def test_find_bridges_and_layout_plumbing():
-    straps = [R(0, 0, 8, 56), R(100, 0, 156, 8)]
-    contacts = [R(1.5, 2, 6.5, 17), R(1.5, 39, 6.5, 54), R(102, 1.5, 117, 6.5),
-                R(139, 1.5, 154, 6.5)]
-    br = find_bridges(straps, contacts, height=1 * UM, material="HfTa")
-    assert [b.n_squares for b in br] == pytest.approx([22 / 8, 22 / 8])
+    straps = [R(0, 0, 10, 60), R(100, 0, 160, 10)]
+    contacts = [R(2, 2, 8, 20), R(2, 40, 8, 58), R(102, 2, 120, 8), R(140, 2, 158, 8)]
+    br = find_bridges(straps, contacts, height=1 * UM, material="strap")
+    assert [b.n_squares for b in br] == pytest.approx([2.0, 2.0])
     lay = Layout({"m": [R(0, 0, 1, 1)]}, bridges=br)
     t = lay.translated(5 * UM, 0.0)
     assert len(t.bridges) == 2 and t.bridges[0].strap[:, 0].min() == pytest.approx(5 * UM)
@@ -267,7 +266,7 @@ def test_find_bridges_and_layout_plumbing():
     al = br[0].with_kinetic_inductance(0.0)
     assert al.L_kinetic == 0.0 and al.material is None
     with pytest.raises(ValueError, match="expected 2"):
-        find_bridges([R(0, 0, 8, 56)], contacts[:1], height=0.0, material="x")
+        find_bridges([R(0, 0, 10, 60)], contacts[:1], height=0.0, material="x")
     with pytest.raises(ValueError, match="either"):
         find_bridges(straps, contacts, height=0.0)
     with pytest.raises(ValueError, match="rectangle"):

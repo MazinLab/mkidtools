@@ -303,8 +303,8 @@ $$
   with the kinetic-only planar current that closes it. Those completions are gradients of a potential, so they are
   orthogonal, in the kinetic inner product, to every divergence-free planar current. A block preconditioner (the
   existing factorisation plus a small dense block for the loops) therefore stays nearly exact.
-- **Not modelled.** The strap's capacitance is ignored, which is about 1 fF for an 8 × 14 µm crossover 1 µm above a
-  feedline. So are the vertical current in its legs, and quasiparticle response or trapping in the strap.
+- **Not modelled.** The strap's capacitance is ignored, which is about 1 fF for a 10 µm wide crossover 1 µm above a
+  10 µm wide feedline. So are the vertical current in its legs, and quasiparticle response or trapping in the strap.
 
 The checks: the current divides between a strip and a bridge as their kinetic inductances; a bridge of huge
 inductance reproduces no bridge; a bridge in the plane reproduces a drawn strip of the same footprint to 2 %; the
