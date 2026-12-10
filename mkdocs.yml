@@ -98,6 +98,7 @@ nav:
       - 6. Proximity-effect bilayers: tutorials/06_proximity_bilayer.ipynb
       - 7. Planar resonators from a layout: tutorials/07_planar_resonator_em.ipynb
       - 8. Photon response versus absorption position: tutorials/08_photon_response_position.ipynb
+      - 9. Loaded feedlines and transmission ripple: tutorials/09_loaded_feedline.ipynb
   - Physics background:
       - MKID primer: background/mkid-primer.md
       - The S21 resonator model: background/s21-model.md

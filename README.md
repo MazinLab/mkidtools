@@ -126,7 +126,7 @@ and open <http://127.0.0.1:8000>. It contains:
   the optional [tutorial datasets](docs/getting-started/tutorial-data.md).
 - **Tutorials**: Jupyter notebooks in `docs/tutorials/` ([overview](docs/tutorials/index.md)) covering resonator
   fits, resonator finding, temperature sweeps, power sweeps, photon pulses, proximity-effect bilayers, planar
-  resonators from a layout, and photon response versus absorption position. They run on simulated data or generated
+  resonators from a layout, photon response versus absorption position, and loaded feedlines. They run on simulated data or generated
   layouts.
 - **Physics background**: derivations of every model, starting from an
   [MKID primer](docs/background/mkid-primer.md); the electromagnetic solver is described in

@@ -22,7 +22,7 @@ unchanged, so code written for the internal package needs only the import name c
   calibration and resolving power (`mkidtools.pulses`).
 - Physics models: S21, nonlinearity, TLS, BCS gap, Mattis–Bardeen, readout heating, exact IQ inversion, multilayer
   Usadel proximity-effect solver and electrodynamics (`mkidtools.models`).
-- Documentation site, eight tutorial notebooks, synthetic-data generators (`mkidtools.simulate`) and CI.
+- Documentation site, nine tutorial notebooks, synthetic-data generators (`mkidtools.simulate`) and CI.
 - Geometry layer of a quasi-static electromagnetic solver for planar resonators (`mkidtools.em`):
   layouts from GDSII (optional `em` extra, `gdstk`) or parametric generators (strip, plate, washer, CPW,
   quarter-wave CPW, lumped-element resonator, hybrid two-material resonator), materials and material maps,
@@ -91,6 +91,19 @@ unchanged, so code written for the internal package needs only the import name c
     with a near-exact block preconditioner.
   - `coupling_q`, the mode solver (α, `bridge_fraction`, `bridge_currents`) and `line_current` include them.
   - Without bridges, results are unchanged to rounding.
+- Loaded-feedline parameters (`em.loaded_line_parameters`, `em.LoadedLine`): per-period series inductance and shunt
+  capacitance, impedance and phase velocity of a feedline crossing the window. The resonator islands float (and the
+  grounded-island capacitance is reported alongside), and couplers and bridges are included.
+  - `InductanceSolver.complete` gives the energy-minimising completion of a given current (for example a
+    transmission-line current entering and leaving the window). `InductanceSolver.energy_map` splits the inductive
+    energy between the cells and the bridges.
+  - `classify` accepts a feedline without an island, for a bare or loaded line; the mode solver still needs one.
+- Lossless transmission-line cascades (`models.line_abcd`, `cascade_abcd`, `abcd_to_s`, `cascade_s_parameters`):
+  ABCD matrices of line sections and S-parameters between real port impedances, for the feedline's transmission
+  from per-period Z and v.
+- Tutorial 9 (loaded feedlines and transmission ripple): per-row L and C of a feedline with coupling arms,
+  airbridges and crossovers; arms sized for constant Q_c; the baseline S21 of 1000 resonators in three placements,
+  and the spatial spectrum of the row impedance that explains the ripple.
 
 ### Changes relative to the internal predecessor
 

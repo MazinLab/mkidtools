@@ -2,7 +2,8 @@
 
 A quasi-static solver for planar thin-film resonators: layouts and materials, exact rasterisation on a uniform grid,
 conductor classification, parametric test layouts, and the mode solver (resonance frequency, current density,
-kinetic-inductance fractions, with or without the magnetic inductance). The physics and numerics are explained in the
+kinetic-inductance fractions, with or without the magnetic inductance), the coupling quality factor, and the per-period
+line parameters of a loaded feedline. The physics and numerics are explained in the
 [background page](../background/em-solver.md). GDSII input and output need the optional `gdstk` package
 (`pip install "mkidtools[em]"`).
 
@@ -57,6 +58,12 @@ kinetic-inductance fractions, with or without the magnetic inductance). The phys
 ## Coupling quality factor
 
 ::: mkidtools.em.coupling
+    options:
+      heading_level: 3
+
+## Loaded feedlines
+
+::: mkidtools.em.line
     options:
       heading_level: 3
 

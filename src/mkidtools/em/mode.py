@@ -48,7 +48,7 @@ import scipy.linalg as _la
 from numpy.typing import NDArray
 
 from mkidtools.em.electrostatics import CapacitanceSolver, Substrate
-from mkidtools.em.errors import ConvergenceError
+from mkidtools.em.errors import ConvergenceError, GeometryError
 from mkidtools.em.grid import Lattice, Regions, classify, detect_lattice, rasterize
 from mkidtools.em.kinetic import KineticOperator, kinetic_operator
 from mkidtools.em.layout import Layout, MaterialMap
@@ -296,6 +296,8 @@ class ModeSolver:
     ):
         _check_magnetics(magnetics)
         _check_exchange(window_exchange)
+        if not regions.island.any():
+            raise GeometryError("the regions have no island: classify with island_seed")
         self.regions = regions
         self.substrate = substrate
         self.magnetics = magnetics
