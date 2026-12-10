@@ -105,7 +105,9 @@ unchanged, so code written for the internal package needs only the import name c
   `ReflectionScreen`). It gives the first-order reflection Γ₁(f) = Σ rₖ e^{−2jωτₖ} of a chain of sections on the
   true frequency axis (any section lengths and velocities). It compares a placement with the mean of random
   reorders of the same sections: `ratio` is the in-band reflected power relative to a random order, and
-  `contributions` gives each step's share at one frequency, to locate the sections behind a dip.
+  `contributions` gives each step's share at one frequency, to locate the sections behind a dip. The random-order
+  reference is the exact average over all orders (`models.random_order_reflection`, a closed form that costs
+  milliseconds and depends only on the set of sections); `n_shuffles=` gives a Monte Carlo average with its spread.
 - Tutorial 9 (loaded feedlines and transmission ripple): per-row L and C of a feedline with coupling arms,
   airbridges and crossovers; arms sized for constant Q_c; the baseline S21 of 1000 resonators in three placements,
   the placement screen that explains the ripple, and a scan of tile sizes.
