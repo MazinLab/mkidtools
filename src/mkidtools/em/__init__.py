@@ -39,6 +39,7 @@ from mkidtools.em.grid import (
     Grid,
     Lattice,
     Raster,
+    RasterBridge,
     Regions,
     classify,
     connected_components,
@@ -48,7 +49,7 @@ from mkidtools.em.grid import (
     rasterize,
 )
 from mkidtools.em.kinetic import KineticOperator, kinetic_operator, terminal_inductance
-from mkidtools.em.layout import Layout, Material, MaterialMap
+from mkidtools.em.layout import Bridge, Layout, Material, MaterialMap, find_bridges
 from mkidtools.em.magnetostatics import CurrentSolution, InductanceSolver
 from mkidtools.em.mode import (
     Extrapolation,
@@ -62,6 +63,7 @@ from mkidtools.em.response import FilmResponse, ResponseMap, response_map
 from mkidtools.em.trapping import FilmTransport, TrappingPulseMap, trapping_rates
 
 __all__ = [
+    "Bridge",
     "CapacitanceSolver",
     "ChargeSolution",
     "ConvergenceError",
@@ -84,6 +86,7 @@ __all__ = [
     "ModeSolver",
     "PulseMap",
     "Raster",
+    "RasterBridge",
     "Regions",
     "ResponseMap",
     "Substrate",
@@ -96,6 +99,7 @@ __all__ = [
     "detect_lattice",
     "diffusion_laplacian",
     "feedline_cross_section",
+    "find_bridges",
     "infer_sheet_inductance",
     "kinetic_operator",
     "normal_state_diffusion",

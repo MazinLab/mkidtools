@@ -11,6 +11,10 @@ metal into the resonator (the *island*), the *feedline* and the *ground*, by con
 marker points or by layer. Partially covered island cells are an error, because snapping the
 resonator's edges changes its frequency. Partially covered ground and feedline cells are snapped,
 and the change in metal area is reported.
+
+Bridges of the layout (:class:`~mkidtools.em.layout.Bridge`) are rasterised into the cells of their
+contacts and the grid faces their strap's current crosses (:class:`RasterBridge`); they add no
+metal to the plane.
 """
 
 from __future__ import annotations
@@ -25,12 +29,13 @@ import scipy.ndimage as _ndi
 from numpy.typing import NDArray
 
 from mkidtools.em.errors import GeometryError, GeometryWarning
-from mkidtools.em.layout import Layout, Material, MaterialMap
+from mkidtools.em.layout import Bridge, Layout, Material, MaterialMap, _rectangle_bounds
 
 __all__ = [
     "Grid",
     "Lattice",
     "Raster",
+    "RasterBridge",
     "Regions",
     "classify",
     "connected_components",
@@ -365,6 +370,89 @@ def coverage(polygons: Sequence[NDArray], grid: Grid) -> NDArray[np.float64]:
 # -- rasters and regions ------------------------------------------------------------------------
 
 
+@dataclass(eq=False)
+class RasterBridge:
+    """A :class:`~mkidtools.em.layout.Bridge` on a grid.
+
+    Attributes
+    ----------
+    bridge : Bridge
+        The bridge.
+    contact_a, contact_b : tuple of ndarray
+        ``(j, i)`` indices of the metal cells of each contact; the strap's current leaves the
+        plane uniformly over ``contact_a`` and returns over ``contact_b``.
+    axis : int
+        Direction of the strap: 0 along x, 1 along y.
+    overlay : tuple of ndarray
+        ``(j, i, value)``: the strap's current for 1 A from a to b, as face currents [A] on the
+        x-faces (``axis == 0``, array shape ``(ny, nx + 1)``) or y-faces (``(ny + 1, nx)``),
+        between the two contacts' centres and spread uniformly over the strap's width.
+    material : int
+        Index of the strap's material in the raster's materials, or -1 for a fixed
+        ``L_kinetic``.
+    """
+
+    bridge: Bridge
+    contact_a: tuple[NDArray[np.intp], NDArray[np.intp]]
+    contact_b: tuple[NDArray[np.intp], NDArray[np.intp]]
+    axis: int
+    overlay: tuple[NDArray[np.intp], NDArray[np.intp], NDArray[np.float64]]
+    material: int
+
+    def kinetic_inductance(self, L_s: NDArray) -> float:
+        """The strap's kinetic inductance [H] for per-material sheet inductances ``L_s``."""
+        if self.material < 0:
+            return float(self.bridge.L_kinetic)
+        return float(self.bridge.n_squares * L_s[self.material])
+
+
+def _rasterize_bridges(
+    bridges: Sequence[Bridge], grid: Grid, metal: NDArray, names: tuple[str, ...], threshold: float
+) -> tuple[RasterBridge, ...]:
+    out = []
+    xc, yc = grid.x_centers, grid.y_centers
+    for k, b in enumerate(bridges):
+        cells = []
+        for tag, poly in (("a", b.contact_a), ("b", b.contact_b)):
+            m = (coverage([poly], grid) >= threshold) & metal
+            if not m.any():
+                raise GeometryError(
+                    f"contact {tag} of bridge {k} (near {poly.mean(axis=0)} m) covers no metal "
+                    "cell of the grid: it must land on metal inside the window"
+                )
+            cells.append(np.nonzero(m))
+        ca = np.array([xc[cells[0][1]].mean(), yc[cells[0][0]].mean()])
+        cb = np.array([xc[cells[1][1]].mean(), yc[cells[1][0]].mean()])
+        d = cb - ca
+        axis = 0 if abs(d[0]) >= abs(d[1]) else 1
+        x0, y0, x1, y1 = _rectangle_bounds(b.strap)
+        if axis == 1:
+            cols = np.flatnonzero((xc >= x0) & (xc <= x1))
+            if cols.size == 0:
+                cols = np.array([int(np.argmin(np.abs(xc - 0.5 * (x0 + x1))))])
+            lo, hi = sorted((ca[1], cb[1]))
+            rows = np.flatnonzero((grid.y_edges > lo) & (grid.y_edges < hi))
+            jj, ii = np.meshgrid(rows, cols, indexing="ij")
+            val = np.full(jj.shape, np.sign(d[1]) / cols.size)
+        else:
+            rows = np.flatnonzero((yc >= y0) & (yc <= y1))
+            if rows.size == 0:
+                rows = np.array([int(np.argmin(np.abs(yc - 0.5 * (y0 + y1))))])
+            lo, hi = sorted((ca[0], cb[0]))
+            cols = np.flatnonzero((grid.x_edges > lo) & (grid.x_edges < hi))
+            jj, ii = np.meshgrid(rows, cols, indexing="ij")
+            val = np.full(jj.shape, np.sign(d[0]) / rows.size)
+        if b.material is not None:
+            if b.material not in names:
+                raise GeometryError(f"bridge {k}: no material named {b.material!r} in the map")
+            mat = names.index(b.material)
+        else:
+            mat = -1
+        out.append(RasterBridge(b, cells[0], cells[1], axis, (jj.ravel(), ii.ravel(), val.ravel()),
+                                mat))
+    return tuple(out)
+
+
 @dataclass
 class Raster:
     """A layout rasterised on a grid, with materials assigned.
@@ -383,6 +471,8 @@ class Raster:
         Their names.
     partial : ndarray of bool
         Cells whose metal coverage is fractional (an edge crosses the cell).
+    bridges : tuple of RasterBridge
+        The layout's bridges on this grid (empty if none).
     """
 
     grid: Grid
@@ -391,6 +481,7 @@ class Raster:
     materials: tuple[Material, ...]
     material_names: tuple[str, ...]
     partial: NDArray[np.bool_]
+    bridges: tuple[RasterBridge, ...] = ()
 
     @property
     def metal(self) -> NDArray[np.bool_]:
@@ -446,6 +537,11 @@ def rasterize(
     Returns
     -------
     Raster
+
+    Raises
+    ------
+    GeometryError
+        If a bridge's contact covers no metal cell, or names a material not in the map.
     """
     names = sorted(set(layout.layer_names) | material_map.layers)
     cov = {n: coverage(layout.polygons(n), grid) for n in names}
@@ -463,6 +559,7 @@ def rasterize(
         materials=material_map.materials,
         material_names=material_map.names,
         partial=frac & ~full,
+        bridges=_rasterize_bridges(layout.bridges, grid, mat >= 0, material_map.names, threshold),
     )
 
 
@@ -551,6 +648,11 @@ class Regions:
         """All metal (island, feedline and ground)."""
         return self.island | self.feedline | self.ground
 
+    @property
+    def bridges(self) -> tuple[RasterBridge, ...]:
+        """The raster's bridges (straps above the plane between ground contacts)."""
+        return self.raster.bridges
+
     def island_ground_contacts(self) -> int:
         """Number of cell faces where the island touches ground or feedline metal.
 
@@ -631,8 +733,9 @@ def classify(
     Raises
     ------
     GeometryError
-        If a seed is not on metal, the island is empty, the island and the feedline overlap, or
-        island cells are partially covered (unless ``allow_partial_island``).
+        If a seed is not on metal, the island is empty, the island and the feedline overlap,
+        island cells are partially covered (unless ``allow_partial_island``), or a bridge
+        contact is not entirely on one piece of ground.
 
     Warns
     -----
@@ -685,6 +788,17 @@ def classify(
             GeometryWarning,
             stacklevel=2,
         )
+    for k, rb in enumerate(raster.bridges):
+        for tag, (jj, ii) in (("a", rb.contact_a), ("b", rb.contact_b)):
+            if not ground[jj, ii].all():
+                raise GeometryError(
+                    f"contact {tag} of bridge {k} touches the island or the feedline: bridges must "
+                    "join ground contacts"
+                )
+            if np.unique(labels[jj, ii]).size != 1:
+                raise GeometryError(
+                    f"contact {tag} of bridge {k} spans separate pieces of metal"
+                )
     edge = np.zeros_like(island)
     edge[0, :] = edge[-1, :] = True
     edge[:, 0] = edge[:, -1] = True
