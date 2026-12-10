@@ -668,8 +668,23 @@ $\Gamma_1(f) = \sum_k r_k e^{-2j\omega\tau_k}$, where $r_k = (Z_{k+1} - Z_k)/(Z_
 the step between rows $k$ and $k+1$ and $\tau_k$ is its delay from the input. This is a Fourier transform of the
 steps along the line, so a variation of $\ln Z$ with period $\Lambda$ reflects at its Bragg frequency $v/2\Lambda$.
 
-`models.reflection_screen(f, Z, length, v)` compares $|\Gamma_1|^2$ of a placement with the mean over random reorders
-of the same rows. Its `ratio(f_min, f_max)` is the reflected power in a band relative to a random order: one number
+`models.reflection_screen(f, Z, length, v)` compares $|\Gamma_1|^2$ of a placement with its average over all orders
+of the same rows. That average has a closed form (`models.random_order_reflection`):
+
+$$
+\langle|\Gamma_1|^2\rangle = \frac1n\sum_b q_b + \frac{2}{n(n-1)}\sum_b \left(q_b - C_b^2\right)\cos 2\omega d_b,
+$$
+
+with $g(a,b) = \tanh\tfrac12(\ln Z_b - \ln Z_a)$ the reflection of a step from row $a$ to row $b$,
+$q_b = \sum_a g(a,b)^2$, $C_b = \sum_a g(a,b)$, and $d_b$ the delay of row $b$.
+
+- The first term is the steps on their own.
+- The second is pairs of neighbouring steps, which share a row.
+- Steps with no row in common average to zero, because exchanging the two rows of one step flips its sign.
+
+The result is exact for rows of equal delay. It is within about 2 % of a Monte Carlo average when the velocity varies
+by ±11 % with the loading. It depends only on the set of rows, so a frequency plan needs it once for all its
+placements. Its `ratio(f_min, f_max)` is the reflected power in a band relative to a random order: one number
 per candidate layout, at a fraction of a second each. `contributions(f0)` gives every step's share of $\Gamma_1$
 at one frequency, with its position along the line, to find the sections behind a dip.
 
@@ -715,7 +730,7 @@ at one frequency, with its position along the line, to find the sections behind 
 | `mkidtools.em.mode` | `ModeSolver`, `ModeResult`, `solve_layout`, `infer_sheet_inductance`, `richardson` |
 | `mkidtools.em.coupling` | `coupling_q` and `CouplingResult` (coupling quality factor), `feedline_cross_section` (feedline $Z_0$ and current profile) |
 | `mkidtools.em.line` | `loaded_line_parameters` and `LoadedLine` (per-period $L$, $C$, $Z$ and $v$ of a loaded feedline) |
-| `mkidtools.models.transmission_line` | Lossless ABCD cascades and S-parameters between real port impedances; first-order reflection and the placement screen (`reflection_screen`) |
+| `mkidtools.models.transmission_line` | Lossless ABCD cascades and S-parameters between real port impedances; first-order reflection, the placement screen (`reflection_screen`) and the random-order average (`random_order_reflection`) |
 | `mkidtools.em._kernels` | Cell integral of 1/r (exact near, multipole far) and the preconditioner symbol |
 | `mkidtools.em._ops` | FFT convolution and preconditioned conjugate gradients behind the backend boundary (multithreaded FFTs; a GPU backend can replace this module) |
 | `docs/derivations/em_d1..d3` | Computer-algebra checks of the coupling quality factor, the charging-current magnetic energy and the kinetic-inductance fractions |

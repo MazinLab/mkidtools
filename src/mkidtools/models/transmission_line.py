@@ -55,6 +55,7 @@ __all__ = [
     "cascade_s_parameters",
     "first_order_reflection",
     "line_abcd",
+    "random_order_reflection",
     "reflection_screen",
 ]
 
@@ -311,11 +312,11 @@ class ReflectionScreen:
         ``|Γ₁|²`` of the sections in the order given.
     shuffled : ndarray
         Mean ``|Γ₁|²`` over random reorders of the same sections: the level a random placement
-        gives.
-    shuffled_std : ndarray
-        Standard deviation of ``|Γ₁|²`` over the reorders.
+        gives (:func:`random_order_reflection`, or a Monte Carlo average with ``n_shuffles``).
+    shuffled_std : ndarray or None
+        Standard deviation of ``|Γ₁|²`` over the reorders (Monte Carlo only).
     n_shuffles : int
-        Number of reorders.
+        Number of reorders; 0 for the exact average.
     steps : ndarray of complex
         Reflection ``rₖ`` of every step between sections, in the order given.
     delays : ndarray
@@ -327,7 +328,7 @@ class ReflectionScreen:
     f: NDArray[np.float64]
     power: NDArray[np.float64]
     shuffled: NDArray[np.float64]
-    shuffled_std: NDArray[np.float64]
+    shuffled_std: NDArray[np.float64] | None
     n_shuffles: int
     steps: NDArray[np.float64] = field(repr=False)
     delays: NDArray[np.float64] = field(repr=False)
@@ -381,7 +382,7 @@ def reflection_screen(
     length: ArrayLike,
     v: ArrayLike,
     *,
-    n_shuffles: int = 200,
+    n_shuffles: int | None = None,
     seed: int | np.random.Generator | None = None,
 ) -> ReflectionScreen:
     """Screen a placement of line sections for reflections against random reorders.
@@ -402,7 +403,9 @@ def reflection_screen(
     v : float or array_like, shape (n,)
         Phase velocity of every section [m/s].
     n_shuffles : int, optional
-        Number of random reorders (each moves a section's Z, length and v together).
+        Average over this many random reorders (each moves a section's Z, length and v together)
+        instead of using the exact average over all orders (:func:`random_order_reflection`).
+        The Monte Carlo average also gives the spread, ``shuffled_std``.
     seed : int or numpy.random.Generator, optional
         For the reorders.
 
@@ -416,8 +419,9 @@ def reflection_screen(
     every order up to the end sections, and the cascade (:func:`cascade_s_parameters`) handles
     them. The first-order reflection (:func:`first_order_reflection`) is linear in the steps, so
     ``power`` locates the reflections of a placement and ``ratio`` compares placements; the
-    depth of a strong dip needs the cascade. The cost is ``n_shuffles + 1`` products of an
-    (n_f × n) matrix with a vector.
+    depth of a strong dip needs the cascade. The cost is one product of an (n_f × n) matrix with
+    a vector for the placement, and as much for the exact average (``n_shuffles`` products
+    with the Monte Carlo average).
 
     References
     ----------
@@ -426,13 +430,18 @@ def reflection_screen(
     """
     f = np.asarray(f, dtype=float)
     Z, length, v = _sections(Z, length, v)
-    if Z.size < 2:
-        raise ValueError("need at least two sections")
+    if Z.size < 3:
+        raise ValueError("need at least three sections")
+    r, tau, x = _steps(Z, length, v, None, None)
+    power = np.abs(_gamma(f, r, tau)) ** 2
+    if n_shuffles is None:
+        return ReflectionScreen(
+            f=f, power=power, shuffled=random_order_reflection(f, Z, length, v),
+            shuffled_std=None, n_shuffles=0, steps=r, delays=tau, positions=x,
+        )
     if n_shuffles < 1:
         raise ValueError("n_shuffles must be at least 1")
     rng = np.random.default_rng(seed)
-    r, tau, x = _steps(Z, length, v, None, None)
-    power = np.abs(_gamma(f, r, tau)) ** 2
     acc = np.zeros(f.shape)
     acc2 = np.zeros(f.shape)
     for _ in range(n_shuffles):
@@ -447,3 +456,64 @@ def reflection_screen(
         f=f, power=power, shuffled=mean, shuffled_std=std, n_shuffles=int(n_shuffles),
         steps=r, delays=tau, positions=x,
     )
+
+
+def random_order_reflection(
+    f: ArrayLike, Z: ArrayLike, length: ArrayLike, v: ArrayLike, *, chunk: int = 1024
+) -> NDArray[np.float64]:
+    """Mean first-order reflected power over all orders of the same line sections.
+
+    The level a random placement of an array's rows gives (the reference of
+    :func:`reflection_screen`). It depends only on the set of sections, not on their order, so
+    for a frequency plan it can be computed once and reused for every candidate placement.
+
+    Parameters
+    ----------
+    f : array_like
+        Frequency [Hz].
+    Z : array_like, shape (n,)
+        Characteristic impedance of every section [Ω] (n ≥ 3; the order does not matter).
+    length : float or array_like, shape (n,)
+        Length of every section [m].
+    v : float or array_like, shape (n,)
+        Phase velocity of every section [m/s].
+    chunk : int, optional
+        Rows per block of the O(n²) sums (memory ``chunk × n``).
+
+    Returns
+    -------
+    ndarray, shape f.shape
+        ``E|Γ₁(f)|²`` over the n! orders, with ``Γ₁`` as in :func:`first_order_reflection`
+        without the port steps.
+
+    Notes
+    -----
+    With ``g(a, b) = tanh((ln Z_b − ln Z_a)/2)`` the reflection of a step from section a to b,
+    and d_b the one-way delay of section b,
+
+        E|Γ₁|² = (1/n) Σ_b q_b + 2/(n(n−1)) Σ_b (q_b − C_b²) cos(2ω d_b),
+
+    where ``q_b = Σ_a g(a, b)²`` and ``C_b = Σ_a g(a, b)``. The first term is the n − 1 steps
+    on their own. The second is the pairs of neighbouring steps, which share section b and differ
+    in phase by its round trip. Pairs of steps with no section in common average to zero,
+    because exchanging the two sections of one step flips its sign. That cancellation is exact
+    when all sections have the same delay. Otherwise the phase between such steps depends on the
+    sections between them, and the result is approximate: within about 2 % of a Monte Carlo
+    average for phase velocities that vary by ±11 % with the loading.
+    """
+    f = np.asarray(f, dtype=float)
+    Z, length, v = _sections(Z, length, v)
+    n = Z.size
+    if n < 3:
+        raise ValueError("need at least three sections")
+    x = np.log(Z)
+    d = length / v
+    C = np.empty(n)
+    q = np.empty(n)
+    for s in range(0, n, int(chunk)):
+        G = np.tanh(0.5 * (x[s:s + chunk, None] - x[None, :]))     # G[b, a] = g(a, b)
+        C[s:s + chunk] = G.sum(axis=1)
+        q[s:s + chunk] = (G**2).sum(axis=1)
+    w = 2.0 * np.pi * f.reshape(-1)
+    cross = np.cos(2.0 * np.outer(w, d)) @ (q - C**2)
+    return (q.sum() / n + 2.0 / (n * (n - 1)) * cross).reshape(f.shape)

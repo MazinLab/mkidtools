@@ -88,6 +88,7 @@ from mkidtools.models.transmission_line import (
     cascade_s_parameters,
     first_order_reflection,
     line_abcd,
+    random_order_reflection,
     reflection_screen,
 )
 from mkidtools.models.usadel_multilayer import (
@@ -205,5 +206,6 @@ __all__ = [
     "cascade_s_parameters",
     "first_order_reflection",
     "reflection_screen",
+    "random_order_reflection",
     "ReflectionScreen",
 ]

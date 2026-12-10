@@ -11,6 +11,7 @@ from mkidtools.models import (
     cascade_s_parameters,
     first_order_reflection,
     line_abcd,
+    random_order_reflection,
     reflection_screen,
 )
 
@@ -177,3 +178,42 @@ def test_screen_rejects_bad_input():
     scr = reflection_screen(F, [50.0, 60.0, 55.0], 1e-3, V, n_shuffles=2)
     with pytest.raises(ValueError):
         scr.ratio(20e9, 30e9)
+
+
+@pytest.mark.unit
+def test_random_order_average_matches_monte_carlo_and_ignores_the_order():
+    """With equal section delays the closed form is exact: a long Monte Carlo average agrees
+    within its standard error, and the input order does not matter."""
+    rng = np.random.default_rng(4)
+    Z = 45 * np.exp(0.06 * rng.standard_normal(60))
+    f = np.linspace(1e9, 9e9, 41)
+    exact = random_order_reflection(f, Z, 0.2e-3, V)
+    np.testing.assert_allclose(random_order_reflection(f, rng.permutation(Z), 0.2e-3, V), exact,
+                               rtol=1e-12)
+    np.testing.assert_allclose(random_order_reflection(f, Z, 0.2e-3, V, chunk=7), exact,
+                               rtol=1e-12)
+    mc = reflection_screen(f, Z, 0.2e-3, V, n_shuffles=6000, seed=5)
+    se = mc.shuffled_std / np.sqrt(mc.n_shuffles)
+    assert np.all(np.abs(mc.shuffled - exact) < 4.5 * se)
+
+
+@pytest.mark.unit
+def test_random_order_average_with_loading_dependent_velocity():
+    """Velocity tied to the loading (±11 %): the closed form is within a few per cent."""
+    Z = np.linspace(40, 50, 120)
+    v = V * Z / 45
+    f = np.linspace(1e9, 9e9, 41)
+    exact = random_order_reflection(f, Z, 0.2e-3, v)
+    mc = reflection_screen(f, Z, 0.2e-3, v, n_shuffles=6000, seed=6)
+    np.testing.assert_allclose(mc.shuffled, exact, rtol=0.05)
+
+
+@pytest.mark.unit
+def test_screen_uses_the_exact_average_by_default():
+    rng = np.random.default_rng(8)
+    Z = 40 + 10 * rng.random(100)
+    scr = reflection_screen(F, Z, 0.2e-3, V)
+    assert scr.n_shuffles == 0 and scr.shuffled_std is None
+    np.testing.assert_allclose(scr.shuffled, random_order_reflection(F, Z, 0.2e-3, V))
+    with pytest.raises(ValueError):
+        random_order_reflection(F, [50.0, 60.0], 1e-3, V)
