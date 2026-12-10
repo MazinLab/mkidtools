@@ -101,7 +101,14 @@ All four packages are by Nicholas Zobrist.
 - <a id="pozar2011"></a>D. M. Pozar, *Microwave Engineering*, 4th ed. (Wiley, Hoboken, NJ, 2011),
   ISBN 978-0-470-63155-3.
 
-    Background for `models.s21`: the ABCD and scattering-matrix derivation of the S21 model.
+    Background for `models.s21`: the ABCD and scattering-matrix derivation of the S21 model. Used in:
+    `models.transmission_line` (ABCD matrices of line sections), `em.line` (periodic structures).
+
+- <a id="frickey1994"></a>D. A. Frickey, "Conversions between S, Z, Y, h, ABCD, and T parameters which are valid for
+  complex source and load impedances," *IEEE Trans. Microw. Theory Tech.* **42**, 205–211 (1994).
+  [doi:10.1109/22.275248](https://doi.org/10.1109/22.275248)
+
+    Used in: `models.transmission_line` (S-parameters from ABCD between unequal port impedances).
 
 - <a id="swenson2013"></a>L. J. Swenson, P. K. Day, B. H. Eom, et al., "Operation of a titanium nitride
   superconducting microresonator detector in the nonlinear regime," *J. Appl. Phys.* **113**, 104501 (2013).

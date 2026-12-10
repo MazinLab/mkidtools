@@ -593,6 +593,76 @@ return current then avoids a ground whose path detours through every cell.
     radiated powers add and when the emission is symmetric, derives $1/Q_c$ from energy balance, and recovers both
     lumped limits from the exact circuits.
 
+## Loaded feedlines
+
+A feedline that runs past an array of resonators is a loaded line: coupling bars, floating resonator islands, ground
+strips and crossovers change its inductance and capacitance per length from period to period. Away from the
+resonances these changes set the line's impedance and phase velocity, and an uneven loading along the line gives
+standing waves (ripple in $|S_{21}|$) and impedance steps at the ends of the array.
+`em.loaded_line_parameters(regions, substrate, period)` splits a window that the feedline crosses into periods along
+the line and returns, for each period, a series inductance $L$ and a shunt capacitance $C$. From them it gives
+$Z = \sqrt{L/C}$ and $v = p/\sqrt{LC}$, with $p$ the period.
+
+**Capacitance.** The feedline is held at 1 V and the ground at 0. The charge on the feedline cells, summed over a
+period, is $C$. Resonator islands are floating conductors. Below their resonances they carry no net charge and take
+the potential that this requires. One solve with the islands grounded gives the surface charge $\sigma_0$, and one
+solve per island at 1 V gives $\sigma_i$. The island charges $Q_{ij}$ then fix the floating potentials
+$x = -Q^{-1}Q_0$, and $\sigma = \sigma_0 + \sum_i x_i\sigma_i$. The capacitance with the islands grounded is returned
+as well (`C_grounded`). Islands that touch the ground or the feedline are not floating.
+
+**Inductance.** A 1 A current enters at one window edge with the thin-film profile of the feedline's cross-section
+(as for $Q_c$, with each ground piece carrying its share of the return) and leaves at the other edge.
+`InductanceSolver.complete` adds the divergence-free current that minimises the energy, including the current in
+the bridges' straps. `InductanceSolver.energy_map` then splits the energy between the cells and the bridges. Each
+cell gets its kinetic energy and half the magnetic energy $I_f(MI)_f$ of each of its faces, and each bridge gets its
+own kinetic and magnetic energy. A bridge's energy is counted in the period that holds its strap's centre. The energy
+summed over a period is $L$ (in the solver's convention $U = LI^2$). Because each face's magnetic term includes its
+interaction with all other currents, the per-period values add up to the total energy, and a uniform line gives
+$L'p$ in every period.
+
+**Approximations.**
+
+- The fields are quasi-static: the period must be much shorter than a wavelength.
+- The resonators are off resonance. Near a resonance a resonator is a frequency-dependent shunt load, which this
+  calculation does not include.
+- Floating and grounded islands bracket the loading. Floating is the off-resonance case; grounded is the limit of
+  large island capacitance.
+- Grounds joined only inside the window exchange current only through their bridges.
+- The window edges cut the line. The first and last periods see the open ends of the feedline in the electrostatics
+  and the imposed current profile in the magnetics, so they are flagged as not `interior`.
+
+**Practical points.**
+
+- The grid lines must follow the layout's lattice, including a half-cell origin offset when edges sit at half-integer
+  coordinates. Otherwise edge cells are half covered and dropped, and narrow fingers can short.
+- Put the window edges where the line is uniform, between bridges. A strap cut by the edge is dropped, which can leave
+  a piece of ground that enters the window and does not leave it.
+- Each window edge needs a run of ground beside the feedline, for the cross-section.
+- The cost is one capacitance solve per floating island, plus one inductance solve.
+
+**Validation** (unit tests, `tests/unit/test_em_line.py`):
+
+- **Uniform CPW:** interior periods reproduce the cross-section's $L'p$ to 0.2 %, 0.05 % and 0.02 % at
+  $h$ = 2, 1 and 0.5 µm. The method-of-moments $C$ is 4.2 %, 1.6 % and 0.3 % below the cross-section's.
+- **Line along y:** gives the same numbers as the same line along x.
+- **Islands:** floating islands give a $C$ between the bare line and the grounded islands, and the loading is the
+  same in every interior period.
+- **Crossovers:** crossovers between grounds that a set-back section makes unequal lower $L$ monotonically as their
+  kinetic inductance falls to zero. With a very large kinetic inductance they change nothing. The slope
+  $\mathrm{d}L/\mathrm{d}L_b$ equals $\sum I_b^2$, as stationarity requires.
+
+In a prototype study of a lumped-element array, three things held:
+
+- The per-period $C$ was linear in the coupling bar's outline and area, with a residual rms of 0.05–0.3 fF.
+- $L$ did not depend on the coupler.
+- A period with a crossover could not be told apart from one without.
+
+**Transmission.** `models.cascade_s_parameters(f, line.Z, line.period, line.phase_velocity)` multiplies the lossless
+ABCD matrices of the periods and returns the S-parameters between real port impedances. For an array, build the
+per-period $Z$ and $v$ along the feedline route, for example from a fit of $C$ to the coupler dimensions, and cascade
+them. The mean loading sets one impedance step at each end of the array; the ordering of the loads along the line
+sets the ripple in between. Tutorial 9 works through an example.
+
 ## Limitations
 
 - Films are zero-thickness sheets. Thickness enters only through the sheet impedance (and, later, a first-order
@@ -608,6 +678,8 @@ return current then avoids a ground whose path detours through every cell.
   legs are neglected.
 - $Q_c$ assumes a coupling region much shorter than the wavelength on the feedline (the phase of the line wave across
   it is neglected) and a uniform, matched line beyond the window.
+- Loaded-line parameters are quasi-static and off resonance: the resonators are not frequency-dependent loads in the
+  cascade yet.
 
 ## In the code
 
@@ -626,6 +698,8 @@ return current then avoids a ground whose path detours through every cell.
 | `mkidtools.em.trapping` | `TrappingPulseMap` (pulses in hybrid resonators with trapping), `FilmTransport`, `trapping_rates` |
 | `mkidtools.em.mode` | `ModeSolver`, `ModeResult`, `solve_layout`, `infer_sheet_inductance`, `richardson` |
 | `mkidtools.em.coupling` | `coupling_q` and `CouplingResult` (coupling quality factor), `feedline_cross_section` (feedline $Z_0$ and current profile) |
+| `mkidtools.em.line` | `loaded_line_parameters` and `LoadedLine` (per-period $L$, $C$, $Z$ and $v$ of a loaded feedline) |
+| `mkidtools.models.transmission_line` | Lossless ABCD cascades and S-parameters between real port impedances |
 | `mkidtools.em._kernels` | Cell integral of 1/r (exact near, multipole far) and the preconditioner symbol |
 | `mkidtools.em._ops` | FFT convolution and preconditioned conjugate gradients behind the backend boundary (multithreaded FFTs; a GPU backend can replace this module) |
 | `docs/derivations/em_d1..d3` | Computer-algebra checks of the coupling quality factor, the charging-current magnetic energy and the kinetic-inductance fractions |
@@ -636,4 +710,5 @@ return current then avoids a ground whose path detours through every cell.
 [Simons 2001](../references.md#simons2001), [Clem 2013](../references.md#clem2013),
 [Jaycox & Ketchen 1981](../references.md#jaycox1981), [Saad 2003](../references.md#saad2003),
 [Gao 2008](../references.md#gao2008thesis), [Zmuidzinas 2012](../references.md#zmuidzinas2012),
+[Pozar 2011](../references.md#pozar2011), [Frickey 1994](../references.md#frickey1994),
 [van den Eshof & Hochbruck 2006](../references.md#eshof2006), [Kaplan 1976](../references.md#kaplan1976).

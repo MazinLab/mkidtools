@@ -642,48 +642,99 @@ class InductanceSolver:
         -------
         CurrentSolution
         """
-        if self._net is not None:
-            return self._currents_bridged(q, rtol=rtol, g0=g0, maxiter=maxiter)
-        Ix0, Iy0 = self.particular(q)
-        if self.n_classes:
-            ex0, ey0 = self.emf(Ix0, Iy0)
-            b = -(self.Ct.T @ self._vec_from_faces(ex0, ey0))
-            res = pcg(self._apply, b, x0=g0, precond=self._pre.solve, rtol=rtol, maxiter=maxiter)
-            gvec, its = res.x, res.iterations
-            dIx, dIy = self._faces_from_vec(self.Ct @ gvec)
-            Ix, Iy = Ix0 + dIx, Iy0 + dIy
-        else:
-            gvec, its = np.zeros(0), 0
-            Ix, Iy = Ix0, Iy0
-        self.last_g = gvec
-        ex, ey = self.emf(Ix, Iy)
-        kin = self.kinetic_by_material(Ix, Iy)
-        magnetic = float(
-            np.vdot(Ix, self._Mx(Ix) * self._fx_any) + np.vdot(Iy, self._My(Iy) * self._fy_any)
-        )
-        return CurrentSolution(
-            Ix=Ix, Iy=Iy, kinetic=kin, magnetic=magnetic, darwin=self.darwin_energy(q),
-            iterations=its, emf_x=ex, emf_y=ey,
-        )
-
-    def _currents_bridged(self, q, *, rtol, g0, maxiter) -> CurrentSolution:
-        net = self._net
         Ix0, Iy0, Ib0 = self.particular(q, return_bridges=True)
-        n = self.n_classes + self.n_loops
-        if n:
-            b = -self._gradient(Ix0, Iy0, Ib0)
-            x0 = g0 if g0 is not None and np.shape(g0) == (n,) else None
-            res = pcg(self._apply_bridged, b, x0=x0, precond=self._precondition_bridged,
-                      rtol=rtol, maxiter=maxiter)
-            x, its = res.x, res.iterations
-            dIx, dIy, dIb = self._unknowns_to_currents(x)
-            Ix, Iy, Ib = Ix0 + dIx, Iy0 + dIy, Ib0 + dIb
+        return self._minimise(Ix0, Iy0, Ib0, rtol=rtol, g0=g0, maxiter=maxiter,
+                              darwin=self.darwin_energy(q))
+
+    def complete(
+        self,
+        Ix: NDArray,
+        Iy: NDArray,
+        I_bridge: NDArray | None = None,
+        *,
+        rtol: float = 1e-8,
+        maxiter: int = 3000,
+    ) -> CurrentSolution:
+        """The energy-minimising current with the same sources as a given current.
+
+        Adds the divergence-free current (stream function and bridge loops) that minimises the
+        inductive energy, keeping the divergence in every cell and the currents through the window
+        edge fixed. With a transmission-line current entering and leaving the window
+        (:func:`~mkidtools.em.coupling.line_current`) this gives the line's current distribution,
+        whose energy is its inductance.
+
+        Parameters
+        ----------
+        Ix : ndarray, shape (ny, nx + 1)
+            Currents through the x-faces [A], including the faces on the window edge.
+        Iy : ndarray, shape (ny + 1, nx)
+            Currents through the y-faces [A].
+        I_bridge : ndarray, optional
+            Currents of the bridges [A]; zero if omitted.
+        rtol : float, optional
+            Relative tolerance of the solve.
+        maxiter : int, optional
+            Maximum CG iterations.
+
+        Returns
+        -------
+        CurrentSolution
+            With ``darwin = 0``. ``total`` equals the sum of :meth:`energy_map`, which counts the
+            kinetic energy of the half cells inside the window edge that the current crosses
+            (:meth:`energy_inner` leaves it out without ``window_exchange``; it is the same for
+            every completion).
+        """
+        nb = 0 if self._net is None else self._net.n
+        Ib = np.zeros(nb) if I_bridge is None else np.asarray(I_bridge, dtype=float)
+        if Ib.shape != (nb,):
+            raise ValueError(f"I_bridge must have one value per bridge ({nb})")
+        return self._minimise(np.asarray(Ix, dtype=float), np.asarray(Iy, dtype=float), Ib,
+                              rtol=rtol, g0=None, maxiter=maxiter, darwin=0.0)
+
+    def _minimise(self, Ix0, Iy0, Ib0, *, rtol, g0, maxiter, darwin) -> CurrentSolution:
+        """Add the energy-minimising divergence-free current to ``(Ix0, Iy0, Ib0)``."""
+        net = self._net
+        if net is None:
+            n = self.n_classes
+            if n:
+                ex0, ey0 = self.emf(Ix0, Iy0)
+                b = -(self.Ct.T @ self._vec_from_faces(ex0, ey0))
+                res = pcg(self._apply, b, x0=g0, precond=self._pre.solve, rtol=rtol,
+                          maxiter=maxiter)
+                x, its = res.x, res.iterations
+                dIx, dIy = self._faces_from_vec(self.Ct @ x)
+                Ix, Iy = Ix0 + dIx, Iy0 + dIy
+            else:
+                x, its = np.zeros(0), 0
+                Ix, Iy = Ix0, Iy0
+            Ib = np.zeros(0)
         else:
-            x, its = np.zeros(0), 0
-            Ix, Iy, Ib = Ix0, Iy0, Ib0
+            n = self.n_classes + self.n_loops
+            if n:
+                b = -self._gradient(Ix0, Iy0, Ib0)
+                x0 = g0 if g0 is not None and np.shape(g0) == (n,) else None
+                res = pcg(self._apply_bridged, b, x0=x0, precond=self._precondition_bridged,
+                          rtol=rtol, maxiter=maxiter)
+                x, its = res.x, res.iterations
+                dIx, dIy, dIb = self._unknowns_to_currents(x)
+                Ix, Iy, Ib = Ix0 + dIx, Iy0 + dIy, Ib0 + dIb
+            else:
+                x, its = np.zeros(0), 0
+                Ix, Iy, Ib = Ix0, Iy0, Ib0
         self.last_g = x
-        ex, ey, _ = self._emfs(Ix, Iy, Ib)
+        return self._solution(Ix, Iy, Ib, its, darwin)
+
+    def _solution(self, Ix, Iy, Ib, its, darwin) -> CurrentSolution:
         kin = self.kinetic_by_material(Ix, Iy)
+        if self._net is None:
+            ex, ey = self.emf(Ix, Iy)
+            magnetic = float(np.vdot(Ix, self._Mx(Ix)) + np.vdot(Iy, self._My(Iy)))
+            return CurrentSolution(
+                Ix=Ix, Iy=Iy, kinetic=kin, magnetic=magnetic, darwin=darwin,
+                iterations=its, emf_x=ex, emf_y=ey,
+            )
+        net = self._net
+        ex, ey, _ = self._emfs(Ix, Iy, Ib)
         kb, kfix = net.kinetic(Ib, self.n_materials)
         Ox, Oy = net.overlay(Ib)
         Dx, Dy = net.correction(Ib)
@@ -693,6 +744,55 @@ class InductanceSolver:
             - 2.0 * (np.vdot(Ix, Dx) + np.vdot(Iy, Dy))
         )
         return CurrentSolution(
-            Ix=Ix, Iy=Iy, kinetic=kin + kb, magnetic=magnetic, darwin=self.darwin_energy(q),
+            Ix=Ix, Iy=Iy, kinetic=kin + kb, magnetic=magnetic, darwin=darwin,
             iterations=its, emf_x=ex, emf_y=ey, I_bridge=Ib, bridge_kinetic=kfix,
         )
+
+    def energy_map(
+        self, Ix: NDArray, Iy: NDArray, I_bridge: NDArray | None = None
+    ) -> tuple[NDArray, NDArray]:
+        """The inductive energy of a current, split between the cells and the bridges.
+
+        Every cell gets its kinetic energy (:meth:`kinetic_energy_map`) and half of the magnetic
+        energy ``I_f (M I)_f`` of each of its faces; a face on the window edge goes entirely to the
+        cell inside. Every bridge gets its kinetic energy and the magnetic energy of its strap's
+        current with all currents. The two parts sum to the kinetic plus magnetic energy of
+        :class:`CurrentSolution` (no Darwin term).
+
+        Parameters
+        ----------
+        Ix, Iy : ndarray
+            Face currents [A] (shapes ``(ny, nx + 1)`` and ``(ny + 1, nx)``).
+        I_bridge : ndarray, optional
+            Bridge currents [A]; zero if omitted.
+
+        Returns
+        -------
+        cells : ndarray, shape (ny, nx)
+            Energy of every cell [J per (rad/s)², the factor ½ dropped as everywhere in the
+            solver: for 1 A it is the inductance in H].
+        bridges : ndarray, shape (n_bridges,)
+            Energy of every bridge (same units).
+        """
+        net = self._net
+        if net is None or I_bridge is None:
+            Ib = np.zeros(0 if net is None else net.n)
+        else:
+            Ib = np.asarray(I_bridge, dtype=float)
+        if net is None:
+            Mx, My = self._Mx(Ix), self._My(Iy)
+            fx, fy = Ix * Mx, Iy * My
+            eb = np.zeros(0)
+        else:
+            Ox, Oy = net.overlay(Ib)
+            Dx, Dy = net.correction(Ib)
+            Mx, My = self._Mx(Ix + Ox), self._My(Iy + Oy)
+            fx, fy = Ix * (Mx - Dx), Iy * (My - Dy)
+            eb = net.L * Ib**2 + Ib * (net.overlay_dot(Mx, My) - net.correction_dot(Ix, Iy))
+        cells = self.kinetic_energy_map(Ix, Iy)
+        cells = cells + 0.5 * (fx[:, :-1] + fx[:, 1:]) + 0.5 * (fy[:-1, :] + fy[1:, :])
+        cells[:, 0] += 0.5 * fx[:, 0]
+        cells[:, -1] += 0.5 * fx[:, -1]
+        cells[0, :] += 0.5 * fy[0, :]
+        cells[-1, :] += 0.5 * fy[-1, :]
+        return cells, eb

@@ -86,3 +86,7 @@ build intuition or to write your own fits. The physics behind each one is in the
 ::: mkidtools.models.cpw
     options:
       heading_level: 3
+
+::: mkidtools.models.transmission_line
+    options:
+      heading_level: 3

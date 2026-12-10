@@ -81,6 +81,12 @@ from mkidtools.models.self_consistent import (
     s21_self_consistent,
     solve_self_consistent,
 )
+from mkidtools.models.transmission_line import (
+    abcd_to_s,
+    cascade_abcd,
+    cascade_s_parameters,
+    line_abcd,
+)
 from mkidtools.models.usadel_multilayer import (
     FoldPoint,
     GapResult,
@@ -189,4 +195,9 @@ __all__ = [
     "phase_velocity",
     "quarter_wave_frequency",
     "uniaxial_substrate",
+    # lossless transmission-line cascades (ABCD, S-parameters)
+    "line_abcd",
+    "cascade_abcd",
+    "abcd_to_s",
+    "cascade_s_parameters",
 ]

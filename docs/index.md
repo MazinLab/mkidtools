@@ -35,7 +35,8 @@ The supporting tools are:
   films' sheet inductances, and computes in seconds the resonance frequency, the current density, the kinetic
   inductance fraction of each material, the coupling quality factor, and pulse shapes versus photon absorption
   position, including quasiparticle trapping in hybrid resonators. It can also infer a film's sheet inductance from
-  a measured frequency. See [Electromagnetics of planar resonators](background/em-solver.md) and Tutorials 7 and 8.
+  a measured frequency, and compute the impedance of a feedline loaded by an array and its transmission ripple. See
+  [Electromagnetics of planar resonators](background/em-solver.md) and Tutorials 7, 8 and 9.
 
 Everything is tested on synthetic data from `mkidtools.simulate`, which generates sweeps and pulse runs with known
 parameters. You can use the same generators to learn what each fit parameter does before you trust a fit on your

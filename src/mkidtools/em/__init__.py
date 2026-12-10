@@ -12,8 +12,9 @@ method-of-moments capacitance (:mod:`~mkidtools.em.electrostatics`); the magneti
 currents on all metal (:mod:`~mkidtools.em.magnetostatics`); the mode solver
 (:mod:`~mkidtools.em.mode`); the response to quasiparticles and pulse shapes versus absorption
 position (:mod:`~mkidtools.em.response`, :mod:`~mkidtools.em.diffusion`), including trapping in
-hybrid resonators (:mod:`~mkidtools.em.trapping`); and the coupling quality factor to a feedline
-(:mod:`~mkidtools.em.coupling`).
+hybrid resonators (:mod:`~mkidtools.em.trapping`); the coupling quality factor to a feedline
+(:mod:`~mkidtools.em.coupling`); and the per-period line parameters of a loaded feedline
+(:mod:`~mkidtools.em.line`).
 
 Example
 -------
@@ -50,6 +51,7 @@ from mkidtools.em.grid import (
 )
 from mkidtools.em.kinetic import KineticOperator, kinetic_operator, terminal_inductance
 from mkidtools.em.layout import Bridge, Layout, Material, MaterialMap, find_bridges
+from mkidtools.em.line import LoadedLine, loaded_line_parameters
 from mkidtools.em.magnetostatics import CurrentSolution, InductanceSolver
 from mkidtools.em.mode import (
     Extrapolation,
@@ -80,6 +82,7 @@ __all__ = [
     "KineticOperator",
     "Lattice",
     "Layout",
+    "LoadedLine",
     "Material",
     "MaterialMap",
     "ModeResult",
@@ -102,6 +105,7 @@ __all__ = [
     "find_bridges",
     "infer_sheet_inductance",
     "kinetic_operator",
+    "loaded_line_parameters",
     "normal_state_diffusion",
     "rasterize",
     "response_map",

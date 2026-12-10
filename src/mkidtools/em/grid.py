@@ -712,7 +712,8 @@ def classify(
         From :func:`rasterize`.
     island_seed : (x, y) or sequence of points, optional
         Point(s) on the resonator [m]; the island is the union of their 4-connected metal
-        components.
+        components. The island may be left empty when a feedline is given: a bare or loaded
+        line for :func:`~mkidtools.em.line.loaded_line_parameters` (the mode solver needs one).
     island_layers : iterable of str, optional
         Alternatively (or additionally), layers whose metal belongs to the island. Use this for
         resonators connected to ground (for example a shorted quarter-wave line drawn on its own
@@ -733,7 +734,7 @@ def classify(
     Raises
     ------
     GeometryError
-        If a seed is not on metal, the island is empty, the island and the feedline overlap,
+        If a seed is not on metal, both the island and the feedline are empty, they overlap,
         island cells are partially covered (unless ``allow_partial_island``), or a bridge
         contact is not entirely on one piece of ground.
 
@@ -745,9 +746,12 @@ def classify(
     """
     labels, _ = connected_components(raster.metal)
     island = _select(raster, labels, island_seed, island_layers, "island")
-    if not island.any():
-        raise GeometryError("the island is empty: give island_seed or island_layers")
     feed = _select(raster, labels, feedline_seed, feedline_layers, "feedline")
+    if not island.any() and not feed.any():
+        raise GeometryError(
+            "the island is empty: give island_seed or island_layers (or only a feedline, for "
+            "loaded_line_parameters)"
+        )
     if np.any(island & feed):
         raise GeometryError("the island and the feedline overlap (they are one conductor)")
     ground = raster.metal & ~island & ~feed

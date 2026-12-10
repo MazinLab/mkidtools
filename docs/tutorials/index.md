@@ -4,7 +4,7 @@ The tutorials are Jupyter notebooks. Each one teaches one MKID measurement workf
 explains the physics first, then runs the analysis with `mkidtools`, and after every plot it says what to look at
 and what it means. Each notebook ends with a short "Try it yourself" list of exercises and a list of references.
 
-## The eight tutorials
+## The nine tutorials
 
 | # | Notebook | What it covers |
 |---|---|---|
@@ -16,6 +16,7 @@ and what it means. Each notebook ends with a short "Try it yourself" list of exe
 | 6 | [Proximity-effect bilayers](06_proximity_bilayer.ipynb) | A superconductor in contact with a normal metal or a lower-$T_\mathrm{c}$ superconductor, solved with the Usadel equation: the bilayer $T_\mathrm{c}$ versus thickness, the gap through the film, the minigap in the density of states, the role of the interface resistance, and the sheet kinetic inductance. |
 | 7 | [Planar resonators from a layout](07_planar_resonator_em.ipynb) | The quasi-static electromagnetic solver `mkidtools.em`: from a layout (GDSII or generated) to a grid, then the resonance frequency, the current density and the kinetic-inductance fraction of each material; grid extrapolation, inferring a film's sheet inductance from a measured frequency, the active fraction of a hybrid resonator, the geometric inductance with the currents in the ground plane, and the coupling quality factor. |
 | 8 | [Photon response versus absorption position](08_photon_response_position.ipynb) | The response of a resonator to a quasiparticle at each point of its layout, pulse shapes for every absorption point from one adjoint diffusion solve, matched-filter amplitudes and the pulse-height distribution for uniform illumination (devices read out without a microlens), and trapping from the high-gap metal of a hybrid resonator into its inductor. |
+| 9 | [Loaded feedlines and transmission ripple](09_loaded_feedline.ipynb) | The feedline of a resonator array as a loaded line: the inductance and capacitance of every row from its layout with `em.loaded_line_parameters` (coupling arms, floating resonators, airbridges and crossovers), coupling arms sized for a constant $Q_\mathrm{c}$, the baseline $S_{21}$ from a transmission-line cascade, and why the placement of the resonators, through the Bragg frequency of the impedance profile, decides whether the baseline ripples. |
 
 ## Suggested order
 
@@ -39,6 +40,8 @@ After that:
   kinetic-inductance fraction does to the temperature response.
 - **8** follows Tutorial 7, and is for analysing photon data from devices without a microlens; Tutorial 5 explains
   the pulse processing whose amplitudes it predicts.
+- **9** follows the first sections of Tutorial 7, and is for array design: it computes a feedline's impedance from
+  the layout of its rows and the transmission ripple that the placement of the resonators causes.
 
 ## What you need to know
 
