@@ -19,6 +19,21 @@ Together with :func:`mkidtools.em.loaded_line_parameters` (per-period Z and v of
 feedline) this gives the feedline's transmission away from the resonances, for example the
 ripple from an uneven loading along the line.
 
+**Screening a placement.** To first order in the reflections (single scattering), a chain of
+sections reflects
+
+    Γ₁(f) = Σₖ rₖ e^{−2jωτₖ},    rₖ = (Zₖ₊₁ − Zₖ)/(Zₖ₊₁ + Zₖ) ≈ ½ Δln Z,
+
+with τₖ the one-way delay from port 1 to step k. A component of ln Z that varies with period Λ
+along the line therefore reflects at its Bragg frequency ``f = v/2Λ``, where the round-trip
+phase over one period is 2π. :func:`first_order_reflection` evaluates Γ₁, and
+:func:`reflection_screen` compares a placement of the sections with random reorders of the same
+sections: a quick test of whether an array's layout order makes the feedline ripple, before
+the cascade. Γ₁ equals S11 up to paths with three or more reflections (a path back to port 1
+has an odd number), so its relative error grows as |Γ₁|²: a few per cent up to |Γ₁| ≈ 0.3.
+Beyond that it still locates strong reflections but overstates them; the cascade gives the
+depth.
+
 References
 ----------
 - D. M. Pozar, *Microwave Engineering*, 4th ed. (Wiley, 2011), Secs. 4.4 and 2.4.
@@ -28,10 +43,34 @@ References
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-__all__ = ["abcd_to_s", "cascade_abcd", "cascade_s_parameters", "line_abcd"]
+__all__ = [
+    "ReflectionScreen",
+    "abcd_to_s",
+    "cascade_abcd",
+    "cascade_s_parameters",
+    "first_order_reflection",
+    "line_abcd",
+    "reflection_screen",
+]
+
+
+def _sections(Z, length, v) -> tuple[NDArray, NDArray, NDArray]:
+    """Z, length and v broadcast to 1-D arrays of the sections, checked."""
+    Z, length, v = np.broadcast_arrays(
+        np.atleast_1d(np.asarray(Z, dtype=float)),
+        np.atleast_1d(np.asarray(length, dtype=float)),
+        np.atleast_1d(np.asarray(v, dtype=float)),
+    )
+    if Z.ndim != 1:
+        raise ValueError("Z, length and v must be scalars or 1-D arrays of the sections")
+    if np.any(Z <= 0) or np.any(v <= 0) or np.any(length < 0):
+        raise ValueError("Z and v must be positive and length non-negative")
+    return Z, length, v
 
 
 def line_abcd(f: ArrayLike, Z: float, length: float, v: float) -> NDArray[np.complex128]:
@@ -94,15 +133,7 @@ def cascade_abcd(
     - D. M. Pozar, *Microwave Engineering*, 4th ed. (Wiley, 2011), Sec. 4.4.
     """
     f = np.asarray(f, dtype=float)
-    Z, length, v = np.broadcast_arrays(
-        np.atleast_1d(np.asarray(Z, dtype=float)),
-        np.atleast_1d(np.asarray(length, dtype=float)),
-        np.atleast_1d(np.asarray(v, dtype=float)),
-    )
-    if Z.ndim != 1:
-        raise ValueError("Z, length and v must be scalars or 1-D arrays of the sections")
-    if np.any(Z <= 0) or np.any(v <= 0) or np.any(length < 0):
-        raise ValueError("Z and v must be positive and length non-negative")
+    Z, length, v = _sections(Z, length, v)
     out = np.broadcast_to(np.eye(2, dtype=complex), f.shape + (2, 2)).copy()
     for z, ln, vv in zip(Z, length, v, strict=True):
         out = out @ line_abcd(f, z, ln, vv)
@@ -190,3 +221,229 @@ def cascade_s_parameters(
     - D. M. Pozar, *Microwave Engineering*, 4th ed. (Wiley, 2011), Secs. 4.3–4.4.
     """
     return abcd_to_s(cascade_abcd(f, Z, length, v), Z0, Z0_out)
+
+
+def _steps(Z, length, v, Z0, Z0_out):
+    """Step reflections r, their one-way delays τ [s] and positions x [m] along the line."""
+    Z, length, v = _sections(Z, length, v)
+    zz = Z
+    tau = np.cumsum(length / v)[:-1]
+    x = np.cumsum(length)[:-1]
+    if Z0 is not None:
+        zz = np.concatenate([[float(Z0)], zz])
+        tau = np.concatenate([[0.0], tau])
+        x = np.concatenate([[0.0], x])
+    if Z0_out is not None or Z0 is not None:
+        zo = float(Z0 if Z0_out is None else Z0_out)
+        zz = np.concatenate([zz, [zo]])
+        tau = np.concatenate([tau, [float(np.sum(length / v))]])
+        x = np.concatenate([x, [float(np.sum(length))]])
+    if np.any(zz <= 0):
+        raise ValueError("port impedances must be positive")
+    r = (zz[1:] - zz[:-1]) / (zz[1:] + zz[:-1])
+    return r, tau, x
+
+
+def _gamma(f: NDArray, r: NDArray, tau: NDArray) -> NDArray[np.complex128]:
+    w = 2.0 * np.pi * f.reshape(-1)
+    return (np.exp(-2j * np.outer(w, tau)) @ r).reshape(f.shape)
+
+
+def first_order_reflection(
+    f: ArrayLike,
+    Z: ArrayLike,
+    length: ArrayLike,
+    v: ArrayLike,
+    Z0: float | None = None,
+    Z0_out: float | None = None,
+) -> NDArray[np.complex128]:
+    """Reflection of a chain of line sections to first order (single scattering).
+
+    Parameters
+    ----------
+    f : array_like
+        Frequency [Hz].
+    Z : array_like, shape (n,)
+        Characteristic impedance of every section [Ω], the first at port 1.
+    length : float or array_like, shape (n,)
+        Length of every section [m].
+    v : float or array_like, shape (n,)
+        Phase velocity of every section [m/s].
+    Z0 : float, optional
+        Impedance of port 1 [Ω]. With it, the steps from the ports into the chain count; without
+        it only the steps between sections do (as if each end were matched to its section).
+    Z0_out : float, optional
+        Impedance of port 2 [Ω]; default ``Z0``.
+
+    Returns
+    -------
+    ndarray of complex, shape f.shape
+        ``Γ₁(f) = Σₖ rₖ exp(−2jωτₖ)``, with ``rₖ = (Zₖ₊₁ − Zₖ)/(Zₖ₊₁ + Zₖ)`` the reflection of
+        step k and τₖ its one-way delay from port 1; equal to S11 of
+        :func:`cascade_s_parameters` to first order in the rₖ (``e^{jωt}``).
+
+    Notes
+    -----
+    Paths with three or more reflections are neglected (a path back to port 1 has an odd
+    number), so the relative error is of order ``|Γ₁|²``: a few per cent for ``|Γ₁|`` up to about
+    0.3. Where the chain reflects strongly ``|Γ₁|`` can exceed 1.
+
+    References
+    ----------
+    - D. M. Pozar, *Microwave Engineering*, 4th ed. (Wiley, 2011), Ch. 5 (theory of small
+      reflections).
+    """
+    f = np.asarray(f, dtype=float)
+    r, tau, _ = _steps(Z, length, v, Z0, Z0_out)
+    return _gamma(f, r, tau)
+
+
+@dataclass
+class ReflectionScreen:
+    """First-order reflection of a placement and of random reorders, from
+    :func:`reflection_screen`.
+
+    Attributes
+    ----------
+    f : ndarray
+        Frequency [Hz].
+    power : ndarray
+        ``|Γ₁|²`` of the sections in the order given.
+    shuffled : ndarray
+        Mean ``|Γ₁|²`` over random reorders of the same sections: the level a random placement
+        gives.
+    shuffled_std : ndarray
+        Standard deviation of ``|Γ₁|²`` over the reorders.
+    n_shuffles : int
+        Number of reorders.
+    steps : ndarray of complex
+        Reflection ``rₖ`` of every step between sections, in the order given.
+    delays : ndarray
+        One-way delay τₖ of every step from port 1 [s].
+    positions : ndarray
+        Position of every step along the line [m].
+    """
+
+    f: NDArray[np.float64]
+    power: NDArray[np.float64]
+    shuffled: NDArray[np.float64]
+    shuffled_std: NDArray[np.float64]
+    n_shuffles: int
+    steps: NDArray[np.float64] = field(repr=False)
+    delays: NDArray[np.float64] = field(repr=False)
+    positions: NDArray[np.float64] = field(repr=False)
+
+    def ratio(self, f_min: float | None = None, f_max: float | None = None) -> float:
+        """Reflected power of the placement over that of a random order, in a band.
+
+        Parameters
+        ----------
+        f_min, f_max : float, optional
+            Band edges [Hz]; default the whole frequency range.
+
+        Returns
+        -------
+        float
+            ``Σ power / Σ shuffled`` over the frequencies in the band: above 1 the placement
+            reflects more than a random order, below 1 less.
+        """
+        sel = np.ones(self.f.shape, bool)
+        if f_min is not None:
+            sel &= self.f >= f_min
+        if f_max is not None:
+            sel &= self.f <= f_max
+        if not sel.any():
+            raise ValueError("no frequencies in the band")
+        return float(self.power[sel].sum() / self.shuffled[sel].sum())
+
+    def contributions(self, f0: float) -> tuple[NDArray[np.float64], NDArray[np.complex128]]:
+        """Each step's share of Γ₁ at one frequency, to find where a reflection comes from.
+
+        Parameters
+        ----------
+        f0 : float
+            Frequency [Hz], for example a dip of the transmission.
+
+        Returns
+        -------
+        positions : ndarray
+            Position of every step along the line [m].
+        terms : ndarray of complex
+            ``rₖ exp(−2jω₀τₖ)``; they sum to ``Γ₁(f0)``. Their running sum along the line shows
+            the sections over which the reflection builds up.
+        """
+        return self.positions, self.steps * np.exp(-4j * np.pi * float(f0) * self.delays)
+
+
+def reflection_screen(
+    f: ArrayLike,
+    Z: ArrayLike,
+    length: ArrayLike,
+    v: ArrayLike,
+    *,
+    n_shuffles: int = 200,
+    seed: int | np.random.Generator | None = None,
+) -> ReflectionScreen:
+    """Screen a placement of line sections for reflections against random reorders.
+
+    For an array, the sections are the rows of a feedline in their layout order (from
+    :func:`mkidtools.em.loaded_line_parameters` or a fit to it). A periodic pattern in the
+    order reflects at its Bragg frequency ``v/2Λ``; a random order spreads the same impedance
+    variation over all frequencies, and a slowly varying order reflects little.
+
+    Parameters
+    ----------
+    f : array_like
+        Frequency [Hz].
+    Z : array_like, shape (n,)
+        Characteristic impedance of every section [Ω], in the order along the line.
+    length : float or array_like, shape (n,)
+        Length of every section [m].
+    v : float or array_like, shape (n,)
+        Phase velocity of every section [m/s].
+    n_shuffles : int, optional
+        Number of random reorders (each moves a section's Z, length and v together).
+    seed : int or numpy.random.Generator, optional
+        For the reorders.
+
+    Returns
+    -------
+    ReflectionScreen
+
+    Notes
+    -----
+    Only the steps between sections count, not those from the ports: they are the same for
+    every order up to the end sections, and the cascade (:func:`cascade_s_parameters`) handles
+    them. The first-order reflection (:func:`first_order_reflection`) is linear in the steps, so
+    ``power`` locates the reflections of a placement and ``ratio`` compares placements; the
+    depth of a strong dip needs the cascade. The cost is ``n_shuffles + 1`` products of an
+    (n_f × n) matrix with a vector.
+
+    References
+    ----------
+    - D. M. Pozar, *Microwave Engineering*, 4th ed. (Wiley, 2011), Ch. 5 (theory of small
+      reflections) and Sec. 8.1 (periodic structures).
+    """
+    f = np.asarray(f, dtype=float)
+    Z, length, v = _sections(Z, length, v)
+    if Z.size < 2:
+        raise ValueError("need at least two sections")
+    if n_shuffles < 1:
+        raise ValueError("n_shuffles must be at least 1")
+    rng = np.random.default_rng(seed)
+    r, tau, x = _steps(Z, length, v, None, None)
+    power = np.abs(_gamma(f, r, tau)) ** 2
+    acc = np.zeros(f.shape)
+    acc2 = np.zeros(f.shape)
+    for _ in range(n_shuffles):
+        p = rng.permutation(Z.size)
+        rs, ts, _ = _steps(Z[p], length[p], v[p], None, None)
+        ps = np.abs(_gamma(f, rs, ts)) ** 2
+        acc += ps
+        acc2 += ps**2
+    mean = acc / n_shuffles
+    std = np.sqrt(np.maximum(acc2 / n_shuffles - mean**2, 0.0))
+    return ReflectionScreen(
+        f=f, power=power, shuffled=mean, shuffled_std=std, n_shuffles=int(n_shuffles),
+        steps=r, delays=tau, positions=x,
+    )

@@ -663,6 +663,22 @@ per-period $Z$ and $v$ along the feedline route, for example from a fit of $C$ t
 them. The mean loading sets one impedance step at each end of the array; the ordering of the loads along the line
 sets the ripple in between. Tutorial 9 works through an example.
 
+**Screening a placement.** To first order (single reflections) the line reflects
+$\Gamma_1(f) = \sum_k r_k e^{-2j\omega\tau_k}$, where $r_k = (Z_{k+1} - Z_k)/(Z_{k+1} + Z_k)$ is the reflection of
+the step between rows $k$ and $k+1$ and $\tau_k$ is its delay from the input. This is a Fourier transform of the
+steps along the line, so a variation of $\ln Z$ with period $\Lambda$ reflects at its Bragg frequency $v/2\Lambda$.
+
+`models.reflection_screen(f, Z, length, v)` compares $|\Gamma_1|^2$ of a placement with the mean over random reorders
+of the same rows. Its `ratio(f_min, f_max)` is the reflected power in a band relative to a random order: one number
+per candidate layout, at a fraction of a second each. `contributions(f0)` gives every step's share of $\Gamma_1$
+at one frequency, with its position along the line, to find the sections behind a dip.
+
+- **Accuracy:** a path back to the input has an odd number of reflections, so $\Gamma_1$ differs from $S_{11}$ only
+  at third order. The relative error is about $|\Gamma_1|^2$: a few per cent up to $|\Gamma_1| \approx 0.3$.
+  Beyond that it still locates a dip but overstates its depth.
+- **What the ratio measures:** reflected power integrated over the band, not the depth of the worst dip. A dip at
+  the band edge can score low and still ripple. Screen to rule placements out, and cascade the ones that remain.
+
 ## Limitations
 
 - Films are zero-thickness sheets. Thickness enters only through the sheet impedance (and, later, a first-order
@@ -699,7 +715,7 @@ sets the ripple in between. Tutorial 9 works through an example.
 | `mkidtools.em.mode` | `ModeSolver`, `ModeResult`, `solve_layout`, `infer_sheet_inductance`, `richardson` |
 | `mkidtools.em.coupling` | `coupling_q` and `CouplingResult` (coupling quality factor), `feedline_cross_section` (feedline $Z_0$ and current profile) |
 | `mkidtools.em.line` | `loaded_line_parameters` and `LoadedLine` (per-period $L$, $C$, $Z$ and $v$ of a loaded feedline) |
-| `mkidtools.models.transmission_line` | Lossless ABCD cascades and S-parameters between real port impedances |
+| `mkidtools.models.transmission_line` | Lossless ABCD cascades and S-parameters between real port impedances; first-order reflection and the placement screen (`reflection_screen`) |
 | `mkidtools.em._kernels` | Cell integral of 1/r (exact near, multipole far) and the preconditioner symbol |
 | `mkidtools.em._ops` | FFT convolution and preconditioned conjugate gradients behind the backend boundary (multithreaded FFTs; a GPU backend can replace this module) |
 | `docs/derivations/em_d1..d3` | Computer-algebra checks of the coupling quality factor, the charging-current magnetic energy and the kinetic-inductance fractions |
