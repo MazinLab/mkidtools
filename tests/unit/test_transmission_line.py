@@ -5,7 +5,14 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from mkidtools.models import abcd_to_s, cascade_abcd, cascade_s_parameters, line_abcd
+from mkidtools.models import (
+    abcd_to_s,
+    cascade_abcd,
+    cascade_s_parameters,
+    first_order_reflection,
+    line_abcd,
+    reflection_screen,
+)
 
 V = 1.2e8
 F = np.linspace(0.5e9, 8e9, 41)
@@ -81,3 +88,92 @@ def test_bad_inputs_raise():
         cascade_abcd(F, np.ones((2, 2)), 1e-3, V)
     with pytest.raises(ValueError):
         abcd_to_s(np.eye(2), Z0=0.0)
+
+
+# -- first-order reflection and the placement screen -------------------------------------------
+
+
+@pytest.mark.unit
+def test_first_order_reflection_matches_the_cascade_for_small_steps():
+    """Γ₁ is S11 to first order: the difference is second order in the steps."""
+    e = np.random.default_rng(0).standard_normal(60)
+    errs = []
+    for amp in (0.004, 0.008):
+        Z = 50 * np.exp(amp * e)
+        g = first_order_reflection(F, Z, 1e-3, V, Z0=50.0)
+        s = cascade_s_parameters(F, Z, 1e-3, V, Z0=50.0)[:, 0, 0]
+        errs.append(np.abs(g - s).max() / np.abs(s).max())
+    assert errs[0] < 1e-3
+    # a path back to port 1 has an odd number of reflections: the error is third order, the
+    # relative error second order in the amplitude
+    assert errs[1] / errs[0] == pytest.approx(4, rel=0.05)
+
+
+@pytest.mark.unit
+def test_single_step_and_uniform_line():
+    z1, z2 = 50.0, 80.0
+    g = first_order_reflection(F, [z2], 0.01, V, Z0=z1, Z0_out=z2)
+    np.testing.assert_allclose(g, (z2 - z1) / (z2 + z1), atol=1e-15)
+    np.testing.assert_allclose(first_order_reflection(F, [60.0] * 5, 1e-3, V), 0.0, atol=1e-15)
+    # a uniform line between matched ports at another impedance: the two end steps
+    g = first_order_reflection(F, [60.0] * 5, 1e-3, V, Z0=50.0)
+    r = (60 - 50) / 110
+    np.testing.assert_allclose(g, r - r * np.exp(-2j * 2 * np.pi * F * 5e-3 / V), atol=1e-12)
+
+
+@pytest.mark.unit
+def test_a_periodic_impedance_reflects_at_its_bragg_frequency():
+    n, period_rows, p = 400, 20, 0.2e-3
+    rows = np.arange(n)
+    Z = 45 * np.exp(0.05 * np.sin(2 * np.pi * rows / period_rows))
+    f = np.linspace(1e9, 30e9, 2901)
+    scr = reflection_screen(f, Z, p, V, n_shuffles=20, seed=1)
+    f_bragg = V / (2 * period_rows * p)
+    assert f[np.argmax(scr.power)] == pytest.approx(f_bragg, rel=5e-3)
+    assert scr.ratio(0.9 * f_bragg, 1.1 * f_bragg) > 30
+    assert scr.ratio(0.2 * f_bragg, 0.6 * f_bragg) < 1      # elsewhere it reflects less than random
+
+
+@pytest.mark.unit
+def test_screen_shuffles_are_reproducible_and_random_order_scores_about_one():
+    rng = np.random.default_rng(2)
+    Z = 40 + 10 * rng.random(300)
+    v = V * (1 + 0.05 * rng.random(300))
+    a = reflection_screen(F, Z, 0.2e-3, v, n_shuffles=50, seed=7)
+    b = reflection_screen(F, Z, 0.2e-3, v, n_shuffles=50, seed=7)
+    np.testing.assert_array_equal(a.shuffled, b.shuffled)
+    assert a.power == pytest.approx(np.abs(first_order_reflection(F, Z, 0.2e-3, v)) ** 2)
+    ratios = [reflection_screen(F, rng.permutation(Z), 0.2e-3, v, n_shuffles=50, seed=k).ratio()
+              for k in range(6)]
+    assert 0.6 < np.mean(ratios) < 1.6
+    assert np.all(a.shuffled_std > 0)
+
+
+@pytest.mark.unit
+def test_contributions_sum_to_the_reflection_and_locate_it():
+    """A periodic section in the middle of a random line: at its Bragg frequency the running sum
+    of the contributions grows over that section."""
+    rng = np.random.default_rng(3)
+    n, p = 300, 0.2e-3
+    Z = 45 * np.exp(0.01 * rng.standard_normal(n))
+    Z[100:200] *= np.exp(0.06 * np.sin(2 * np.pi * np.arange(100) / 10))
+    f_bragg = V / (2 * 10 * p)
+    scr = reflection_screen(F, Z, p, V, n_shuffles=5, seed=0)
+    x, terms = scr.contributions(f_bragg)
+    assert terms.sum() == pytest.approx(first_order_reflection(f_bragg, Z, p, V), rel=1e-12)
+    assert x.shape == terms.shape == (n - 1,)
+    np.testing.assert_allclose(x[:2], [p, 2 * p])
+    total = abs(terms.sum())
+    inside = abs(terms[(x > 100 * p) & (x < 200 * p)].sum())
+    assert inside > 0.9 * total
+
+
+@pytest.mark.unit
+def test_screen_rejects_bad_input():
+    with pytest.raises(ValueError):
+        reflection_screen(F, [50.0], 1e-3, V)
+    with pytest.raises(ValueError):
+        reflection_screen(F, [50.0, 60.0], 1e-3, V, n_shuffles=0)
+    scr = reflection_screen(F, [50.0, 60.0, 55.0], 1e-3, V, n_shuffles=2)
+    with pytest.raises(ValueError):
+        scr.ratio(20e9, 30e9)

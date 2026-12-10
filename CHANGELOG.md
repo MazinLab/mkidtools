@@ -101,9 +101,14 @@ unchanged, so code written for the internal package needs only the import name c
 - Lossless transmission-line cascades (`models.line_abcd`, `cascade_abcd`, `abcd_to_s`, `cascade_s_parameters`):
   ABCD matrices of line sections and S-parameters between real port impedances, for the feedline's transmission
   from per-period Z and v.
+- Placement screen for loaded feedlines (`models.first_order_reflection`, `models.reflection_screen`,
+  `ReflectionScreen`). It gives the first-order reflection Γ₁(f) = Σ rₖ e^{−2jωτₖ} of a chain of sections on the
+  true frequency axis (any section lengths and velocities). It compares a placement with the mean of random
+  reorders of the same sections: `ratio` is the in-band reflected power relative to a random order, and
+  `contributions` gives each step's share at one frequency, to locate the sections behind a dip.
 - Tutorial 9 (loaded feedlines and transmission ripple): per-row L and C of a feedline with coupling arms,
   airbridges and crossovers; arms sized for constant Q_c; the baseline S21 of 1000 resonators in three placements,
-  and the spatial spectrum of the row impedance that explains the ripple.
+  the placement screen that explains the ripple, and a scan of tile sizes.
 
 ### Changes relative to the internal predecessor
 

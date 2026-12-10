@@ -82,10 +82,13 @@ from mkidtools.models.self_consistent import (
     solve_self_consistent,
 )
 from mkidtools.models.transmission_line import (
+    ReflectionScreen,
     abcd_to_s,
     cascade_abcd,
     cascade_s_parameters,
+    first_order_reflection,
     line_abcd,
+    reflection_screen,
 )
 from mkidtools.models.usadel_multilayer import (
     FoldPoint,
@@ -200,4 +203,7 @@ __all__ = [
     "cascade_abcd",
     "abcd_to_s",
     "cascade_s_parameters",
+    "first_order_reflection",
+    "reflection_screen",
+    "ReflectionScreen",
 ]
